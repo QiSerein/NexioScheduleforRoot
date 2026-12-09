@@ -64,8 +64,7 @@ object ReminderStr {
     val dndMissingShort =
         L("未授予勿扰权限", "Do Not Disturb access missing", "未授予勿擾許可權", "未授予勿擾權限", "おやすみモードへのアクセスが未許可")
     val preClassSettings = L("下节课提醒设置", "Pre-class reminder", "下節課提醒設定", "下節課提醒設定", "次の授業のリマインダー設定")
-    val shizukuEntry = L("Shizuku", "Shizuku", "Shizuku", "Shizuku", "Shizuku")
-
+    val shizukuEntry = L("Root", "Root", "Root", "Root", "Root")
     // 通知样式
     val styleTitle = L("通知样式", "Notification Style", "通知樣式", "通知樣式", "通知のスタイル")
     val stylePlain = L("普通通知", "Plain", "普通通知", "普通通知", "通常の通知")
@@ -90,14 +89,14 @@ object ReminderStr {
     val classLocation = L("上课地点", "Class Location", "上課地點", "上課地點", "授業の場所")
     val countdown = L("倒计时", "Countdown", "倒計時", "倒計時", "カウントダウン")
 
-    // Shizuku
-    val shizukuStatus = L("Shizuku 状态", "Shizuku Status", "Shizuku 狀態", "Shizuku 狀態", "Shizuku の状態")
+    // Root
+    val shizukuStatus = L("Root 状态", "Root Status", "Root 狀態", "Root 狀態", "Root の状態")
     val notRunning = L("未运行", "Not running", "未執行", "未運行", "未起動")
     val notAuthorized = L("未授权", "Not granted", "未授權", "未授權", "未許可")
     val ready = L("已就绪", "Ready", "已就緒", "已就緒", "準備完了")
-    val installShizuku = L("请安装并启动 Shizuku 应用", "Install and start the Shizuku app", "請安裝並啟動 Shizuku 應用", "請安裝並啓動 Shizuku 應用", "Shizuku アプリをインストールして起動してください")
-    val authorizeShizuku = L("授权 Shizuku", "Authorize Shizuku", "授權 Shizuku", "授權 Shizuku", "Shizuku を許可")
-    val shizukuAuthFailed = L("Shizuku 授权失败", "Shizuku authorization failed", "Shizuku 授權失敗", "Shizuku 授權失敗", "Shizukuの認可に失敗しました")
+    val installShizuku = L("请授予应用 Root 权限", "Grant Root access to the app", "請授予應用 Root 權限", "請授予應用 Root 權限", "アプリに Root 権限を付与してください")
+    val authorizeShizuku = L("授权 Root", "Authorize Root", "授權 Root", "授權 Root", "Root を許可")
+    val shizukuAuthFailed = L("Root 授权失败", "Root authorization failed", "Root 授權失敗", "Root 授權失敗", "Rootの認可に失敗しました")
 
     // 通知精简（地点用于缩略态与展开态，课程名仅缩略态）
     val thumbAbbreviation = L("通知精简", "Notification Abbreviation", "通知精簡", "通知精簡", "通知の簡略化")
