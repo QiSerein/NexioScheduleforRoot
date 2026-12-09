@@ -78,7 +78,7 @@ object AndroidMiscStr {
 
     // ---- Shizuku（ShizukuManager）----
 
-    val shizukuUnavailable = L("Shizuku 不可用或未授权", "Shizuku is unavailable or not authorized", "Shizuku 不可用或未授權", "Shizuku 不可用或未授權", "Shizuku が利用できない、または許可されていません")
+    val shizukuUnavailable = L("Root 不可用或未授权", "Root is unavailable or not authorized", "Root 不可用或未授權", "Root 不可用或未授權", "Root が利用できない、または許可されていません")
     val execError = L("执行异常", "Execution error", "執行異常", "執行異常", "実行エラー")
     val apkNotFoundN = L("APK 不存在：%s", "APK not found: %s", "APK 不存在：%s", "APK 不存在：%s", "APK が見つかりません: %s")
     val silentInstallSuccess = L("静默安装成功", "Silent install succeeded", "靜默安裝成功", "靜默安裝成功", "サイレントインストールに成功しました")
