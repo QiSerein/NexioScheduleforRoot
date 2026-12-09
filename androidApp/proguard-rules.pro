@@ -30,11 +30,9 @@
 # Kotlin 枚举 when 映射
 -keepclassmembers class **$WhenMappings { <fields>; }
 
-# Shizuku：Class.forName + 反射调用
--keep class rikka.shizuku.** { *; }
--keep class rikka.sui.** { *; }
--dontwarn rikka.shizuku.**
--dontwarn rikka.sui.**
+# libsu（root shell，Shell.Initializer 依赖类名）
+-keep class com.topjohnwu.superuser.** { *; }
+-dontwarn com.topjohnwu.superuser.**
 -keep class com.haooz.chedule.shizuku.** { *; }
 
 # 超级岛：反射 SystemProperties 与 miui.focus.param extras
