@@ -5,47 +5,85 @@ import com.topjohnwu.superuser.Shell
 import java.io.File
 import java.util.concurrent.TimeUnit
 
-/**
- * Root 命令执行后端（libsu）—— 性能优化版。
- *
- * 相比旧版的改动：
- *  1) 去掉 init() 预热：不再常驻 su 进程，改为首次真正需要时惰性创建（省电关键）
- *  2) isAvailable() 缓存结果：刷新链/对账反复调用时不再每次查 PATH
- *  3) 去掉 `timeout Ns sh -c '...'` 包装：每命令少 fork 两次进程
- *  4) 用 enqueue()+Future.get(timeout) 实现真正的命令超时
- */
 object RootShell {
     private const val TAG = "RootShell"
     const val PROCESS_WAIT_TIMEOUT_SECONDS = 60L
     const val RINGER_WAIT_TIMEOUT_SECONDS = 3L
 
-    /** 缓存 root 判定；只在第一次真正需要时计算。false 不缓存，因为可能是 shell 尚未就绪。 */
+    /** 已确认拿到 root 时缓存为 true；false 不长期缓存，便于授权后立刻生效。 */
     @Volatile
     private var cachedAvailable: Boolean? = null
 
-    /** 非阻塞；不触发 su 创建。 */
+    @Volatile
+    private var preheating = false
+
+    /**
+     * 非阻塞查询 root 状态。
+     *
+     * shell 尚未创建时会顺带触发一次后台预热，本次仍返回 false，
+     * 授权完成后再次查询即为 true。
+     */
     fun isAvailable(): Boolean {
-        cachedAvailable?.let { return it }
-        val result = try {
-            Shell.getCachedShell()?.isRoot == true ||
-                Shell.isAppGrantedRoot() == true
-        } catch (e: Throwable) {
-            NexioLog.d(TAG, "root 判定失败: ${e.message}", e)
-            false
+        if (cachedAvailable == true) return true
+        val cached = runCatching { Shell.getCachedShell() }.getOrNull()
+        if (cached != null) {
+            val root = cached.isRoot
+            cachedAvailable = root
+            return root
         }
-        if (result) cachedAvailable = true
-        return result
+        ensureShell()
+        return cachedAvailable == true
     }
 
-    /** 不再预热；保留方法签名避免调用方改动。 */
+    /** 后台创建 root shell（幂等）。 */
+    private fun ensureShell(callback: ((Boolean) -> Unit)? = null) {
+        if (preheating) return
+        preheating = true
+        Shell.getShell { shell ->
+            val root = shell.isRoot
+            cachedAvailable = root
+            preheating = false
+            NexioLog.d(TAG, "root shell 就绪: isRoot=$root")
+            callback?.invoke(root)
+        }
+    }
+
+    /** 预热：真正创建 root shell（首次会弹 su 授权）。 */
     fun preheat(callback: ((Boolean) -> Unit)? = null) {
-        callback?.invoke(isAvailable())
+        if (cachedAvailable == true) {
+            callback?.invoke(true)
+            return
+        }
+        ensureShell(callback)
     }
 
     /**
-     * 阻塞获取 root shell，仅在 IO 线程调用。
-     * 首次调用会创建 su 进程；之后 libsu 会复用缓存的主 shell。
+     * 请求 root 授权。
+     *
+     * 首次授权被拒时 libsu 会缓存一个非 root 的 sh shell，必须关掉才能重建，
+     * 否则用户后续在 root 管理器里给了权限也不会生效。
      */
+    fun requestPermission(callback: (Boolean) -> Unit) {
+        Thread {
+            val cached = runCatching { Shell.getCachedShell() }.getOrNull()
+            if (cached != null && !cached.isRoot) {
+                runCatching { cached.close() }
+                cachedAvailable = null
+            }
+            // 回调由 libsu 切回主线程
+            Shell.getShell { shell ->
+                val root = shell.isRoot
+                cachedAvailable = root
+                NexioLog.d(TAG, "requestPermission 结果: isRoot=$root")
+                callback(root)
+            }
+        }.apply {
+            isDaemon = true
+            name = "root-request"
+        }.start()
+    }
+
+    /** 阻塞获取 root shell，仅 IO 线程调用。 */
     private fun rootShell(): Shell? = try {
         Shell.getShell().takeIf { it.isRoot }
     } catch (e: Throwable) {
@@ -53,7 +91,7 @@ object RootShell {
         null
     }
 
-    /** 执行命令；无额外 fork，单条命令直接交给 root shell。 */
+    /** 执行命令；单条命令直接交给 root shell，不再额外 fork。 */
     fun exec(
         vararg commands: String,
         timeoutSeconds: Long = PROCESS_WAIT_TIMEOUT_SECONDS,
@@ -76,9 +114,7 @@ object RootShell {
         }
     }
 
-    /**
-     * 静默安装：用 Job.add(InputStream) 把 APK 字节流喂给 pm 的 stdin。
-     */
+    /** 静默安装：用 Job.add(InputStream) 把 APK 字节流喂给 pm 的 stdin。 */
     fun installApk(apkPath: String): Pair<Boolean, String> {
         val shell = rootShell() ?: return false to "root unavailable"
         val file = File(apkPath)
