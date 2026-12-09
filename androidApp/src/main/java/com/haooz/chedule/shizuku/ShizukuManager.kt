@@ -5,10 +5,6 @@ import android.media.AudioManager
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.i18n.AndroidMiscStr
 
-/**
- * 兼容层：保留上游的 ShizukuManager 名称与公开 API，内部改走 root（libsu）。
- * 性能优化版：去掉常驻 su 预热；XMSF 断网命令合并为每次 2 条。
- */
 object ShizukuManager {
     private const val TAG = "ShizukuManager"
     private const val XMSF_PACKAGE = "com.xiaomi.xmsf"
@@ -17,19 +13,24 @@ object ShizukuManager {
     @Volatile
     private var chain3Enabled = false
 
-    /** 不再后台预热 su 进程；保留签名，只做无副作用的日志。 */
+    @Volatile
+    private var initialized = false
+
+    /** Application.onCreate 调用：后台创建 root shell 并缓存授权结果。 */
     @Synchronized
     fun init(context: Context) {
-        NexioLog.d(TAG, "Root backend ready (lazy)")
+        if (initialized) return
+        initialized = true
+        RootShell.preheat { granted ->
+            NexioLog.d(TAG, "root 预热完成: granted=$granted")
+        }
     }
 
     fun isShizukuRunning(): Boolean = RootShell.isAvailable()
     fun checkSelfPermission(): Boolean = RootShell.isAvailable()
 
     fun requestPermission(callback: (Boolean) -> Unit) {
-        com.topjohnwu.superuser.Shell.getShell { shell ->
-            callback(shell.isRoot)
-        }
+        RootShell.requestPermission(callback)
     }
 
     fun setRingerMode(ringerMode: Int): Boolean {
