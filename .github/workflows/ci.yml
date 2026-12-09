@@ -121,3 +121,15 @@ jobs:
           name: nexio-root-debug-apk
           path: androidApp/build/outputs/apk/debug/*.apk
           retention-days: 30
+      
+      - name: Assemble release APK
+        if: success()
+        run: ./gradlew :androidApp:assembleRelease --stacktrace 2>&1 | tee assemble-release.log
+
+      - name: Upload release APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: nexio-root-release-unsigned
+          path: androidApp/build/outputs/apk/release/*.apk
+          retention-days: 30
