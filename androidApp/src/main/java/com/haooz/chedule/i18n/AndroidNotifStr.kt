@@ -54,14 +54,14 @@ object AndroidNotifStr {
     val eveningClass = L("晚上有课，%s %s", "Evening class: %s %s", "晚上有課，%s %s", "晚上有課，%s %s", "夜に授業があります、%s %s")
     val defaultCourseName = L("课程", "Class", "課程", "課程", "授業")
 
-    val shizukuNotAuthorized = L("Shizuku 未授权，超级岛通知可能无法正常显示", "Shizuku not authorized. Super Island notifications may not show properly", "Shizuku 未授權，超級島通知可能無法正常顯示", "Shizuku 未授權，超級島通知可能無法正常顯示", "Shizuku が許可されていないため、スーパーアイランド通知が正しく表示されない場合があります")
+    val shizukuNotAuthorized = L("Root 未授权，超级岛通知可能无法正常显示", "Root not authorized. Super Island notifications may not show properly", "Root 未授權，超級島通知可能無法正常顯示", "Root 未授權，超級島通知可能無法正常顯示", "Root が許可されていないため、スーパーアイランド通知が正しく表示されない場合があります")
 
     // ---- 上课勿扰(通知/超级岛按钮的 Toast 反馈) ----
     val dndNeedReminderOn = L("请先在「课程提醒」中开启课程提醒", "Turn on course reminders in Course reminders first", "請先在「課程提醒」中開啟課程提醒", "請先在「課程提醒」中開啓課程提醒", "先に「授業リマインダー」で授業リマインダーをオンにしてください")
     val dndDisabled = L("已关闭上课勿扰", "Class mute turned off", "已關閉上課勿擾", "已關閉上課勿擾", "授業中のおやすみモードをオフにしました")
     val dndNeedPermission = L("请先在「课程提醒」中授予勿扰权限", "Grant Do Not Disturb permission in Course reminders first", "請先在「課程提醒」中授予勿擾許可權", "請先在「課程提醒」中授予勿擾權限", "先に「授業リマインダー」でおやすみモードの権限を付与してください")
     val dndEnableFailed = L("开启失败，请检查勿扰权限", "Failed to enable. Check Do Not Disturb permission", "開啟失敗，請檢查勿擾許可權", "開啓失敗，請檢查勿擾權限", "有効化に失敗しました。通知オフの権限を確認してください")
-    val dndRestoreFailed = L("恢复失败，请检查勿扰权限或 Shizuku 状态", "Failed to restore. Check Do Not Disturb permission or Shizuku", "恢復失敗，請檢查勿擾許可權或 Shizuku 狀態", "恢復失敗，請檢查勿擾權限或 Shizuku 狀態", "元に戻せませんでした。通知オフの権限か Shizuku の状態を確認してください")
+    val dndRestoreFailed = L("恢复失败，请检查勿扰权限或 Root 状态", "Failed to restore. Check Do Not Disturb permission or Root", "恢復失敗，請檢查勿擾許可權或 Root 狀態", "恢復失敗，請檢查勿擾權限或 Root 狀態", "元に戻せませんでした。通知オフの権限か Root の状態を確認してください")
     val dndModeSilent = L("静音", "Silent", "靜音", "靜音", "サイレント")
     val dndModePriority = L("勿扰模式", "DND", "勿擾模式", "勿擾模式", "通知オフ")
     val dndModeNormal = L("勿扰", "Do Not Disturb", "勿擾", "勿擾", "おやすみモード")
