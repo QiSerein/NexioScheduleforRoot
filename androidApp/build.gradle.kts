@@ -105,6 +105,7 @@ dependencies {
     implementation(project(":core"))
     implementation(project(":ui-shared"))
     implementation(libs.softglass)
+    implementation(libs.libsu.core)      // 新增：libsu root shell
 
     // 小米穿戴（手表 interconnect）
     implementation(fileTree(mapOf("dir" to "libs", "include" to listOf("*.jar", "*.aar"))))
@@ -132,8 +133,6 @@ dependencies {
     // 内置 baseline profile，降低首开 JIT 抖动
     implementation(libs.androidx.profileinstaller)
 
-    implementation(libs.shizuku.api)
-    implementation(libs.shizuku.provider)
     implementation(libs.okhttp)
     // 云端 MCP 客户端单测（OkHttp 拦截器模拟服务器，不发真实请求）
     testImplementation("junit:junit:4.13.2")
