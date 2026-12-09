@@ -22,8 +22,11 @@ dependencyResolutionManagement {
         google()
         mavenCentral()
         maven("https://jitpack.io") {
-            content { includeGroupByRegex("com\\.github\\.HaoZai000.*") }
-        }
+            content {
+                includeGroupByRegex("com\\.github\\.HaoZai000.*")
+                includeGroupByRegex("com\\.github\\.topjohnwu.*")   // 新增：libsu
+    }
+}
     }
 }
 
