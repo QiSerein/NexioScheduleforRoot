@@ -67,7 +67,8 @@ internal object UpdateChecker {
                 .build()
 
             val baseUrl = if (source == "github") {
-                "https://api.github.com/repos/HaoZai000/NexioSchedule/releases"
+                // fork 版：检测本仓库的 release（发版时上传的 APK 即本节目的）
+                "https://api.github.com/repos/QiSerein/NexioScheduleforRoot/releases"
             } else {
                 "https://gitee.com/api/v5/repos/com_haooz_account/hyper_schedule/releases"
             }

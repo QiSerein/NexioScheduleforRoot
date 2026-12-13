@@ -73,9 +73,8 @@ fun UpdateDialog(
     fun updateChannel(): String = updatePrefs.getString("update_channel", "stable")
 
     fun downloadSource(): String {
-        val channel = updateChannel()
-        return if (channel == "beta") "gitee"
-        else (updatePrefs.getString("download_source", "gitee"))
+        // fork 版：只从本仓库的 GitHub Release 检测更新，不再回落到上游 Gitee 源
+        return "github"
     }
 
     LaunchedEffect(Unit) {

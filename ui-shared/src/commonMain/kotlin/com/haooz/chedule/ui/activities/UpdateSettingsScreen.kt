@@ -286,12 +286,8 @@ fun UpdateSettingsScreen(
             prefs.getString("update_channel", "stable")
         )
     }
-    var downloadSource by remember {
-        mutableStateOf(
-            prefs.getString("download_source", "gitee")
-        )
-    }
-    val effectiveDownloadSource = if (updateChannel == "beta") "gitee" else downloadSource
+    // fork 版：只发布在本仓库 GitHub Release，固定走 github，不再提供 Gitee 源
+    val effectiveDownloadSource = "github"
 
     // 版本号取自控制器，取不到时显示「未知」。
     val currentVersion = remember { updateController.currentVersion }

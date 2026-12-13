@@ -48,10 +48,8 @@ fun UpdatePreferencesScreen(
 ) {
     val prefs = remember { AppStorage.store("update_settings") }
     var updateChannel by remember { mutableStateOf(prefs.getString("update_channel", "stable")) }
-    var downloadSource by remember { mutableStateOf(prefs.getString("download_source", "gitee")) }
     var autoCheckUpdate by remember { mutableStateOf(prefs.getBoolean("auto_check_update", true)) }
     var updateReminder by remember { mutableStateOf(prefs.getBoolean("update_reminder", true)) }
-    val effectiveDownloadSource = if (updateChannel == "beta") "gitee" else downloadSource
     // 液态玻璃效果的透明下拉颜色
     val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
         containerColor = Color.Transparent,
@@ -129,21 +127,13 @@ fun UpdatePreferencesScreen(
                                 liquidGlassBackdrop = liquidGlassBackdrop,
                                 dropdownColors = liquidGlassDropdownColors,
                             )
+                            // fork 版只发布在本仓库 GitHub Release，不再提供 Gitee 源
                             val downloadSourceEntry = DropdownEntry(
                                 items = listOf(
                                     DropdownItem(
-                                        text = "Gitee",
-                                        selected = effectiveDownloadSource == "gitee",
-                                        onClick = {
-                                            downloadSource = "gitee"
-                                            prefs.edit { putString("download_source", "gitee") }
-                                        }
-                                    ),
-                                    DropdownItem(
                                         text = "GitHub",
-                                        selected = effectiveDownloadSource == "github",
+                                        selected = true,
                                         onClick = {
-                                            downloadSource = "github"
                                             prefs.edit { putString("download_source", "github") }
                                         }
                                     ),
@@ -151,13 +141,8 @@ fun UpdatePreferencesScreen(
                             )
                             OptionDropdownMenu(
                                 title = AboutStr.downloadSource(),
-                                summary = if (updateChannel == "beta") {
-                                    AboutStr.betaLockedGitee()
-                                } else {
-                                    AboutStr.downloadSourceSummary()
-                                },
+                                summary = AboutStr.downloadSourceSummary(),
                                 entry = downloadSourceEntry,
-                                enabled = updateChannel != "beta",
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
                                 dropdownColors = liquidGlassDropdownColors,
