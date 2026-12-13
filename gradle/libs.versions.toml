@@ -7,8 +7,8 @@ composeMultiplatform = "1.12.2"
 sqldelight = "2.4.1"
 libsu = "6.0.0"
 
-softglass = "0.1.6"
-nexioui = "0.1.5"
+softglass = "0.1.7"
+nexioui = "0.1.8"               # 用到 LocalNexioDialogContentBackdrop（0.1.7 起）、CurveResume（0.1.8 起）
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
 materialKolor = "4.1.1"
 compottie = "2.3.3"

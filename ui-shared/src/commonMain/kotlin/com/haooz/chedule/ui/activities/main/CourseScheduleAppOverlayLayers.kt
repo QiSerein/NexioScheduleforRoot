@@ -33,10 +33,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.BlurEffect
-import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.TransformOrigin
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -44,19 +46,17 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.SwitchCardSnapshotStore
 import com.haooz.chedule.data.WallpaperStore
 import com.haooz.chedule.data.appearance.AppearanceConfig
-import com.haooz.chedule.data.model.Course
-import com.haooz.chedule.data.model.TeachingWeekReorganization
-import kotlin.time.Clock
-import kotlinx.datetime.LocalDate
 import com.haooz.chedule.data.appearance.AppearanceStore
 import com.haooz.chedule.data.appearance.scheduleSurfaceAlpha
-import com.haooz.chedule.ui.utils.AppMaterialSettings
-import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.TeachingWeekReorganization
 import com.haooz.chedule.data.platform.ioDispatcher
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
@@ -64,37 +64,27 @@ import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.ui.activities.SwitchScheduleScreen
 import com.haooz.chedule.ui.activities.classschedule.CourseCard
+import com.haooz.chedule.ui.activities.classschedule.DropTargetMaskSurface
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
+import com.haooz.chedule.ui.activities.classschedule.minuteText
 import com.haooz.chedule.ui.basic.ShortcutMenu
 import com.haooz.chedule.ui.basic.ShortcutMenuItem
 import com.haooz.chedule.ui.basic.ShortcutMenuShadowPadding
-import com.haooz.chedule.ui.screens.CourseExpandOverlay
-import com.haooz.chedule.ui.screens.ExpandOverlayBlurDp
 import com.haooz.chedule.ui.components.CrossWeekDropHint
 import com.haooz.chedule.ui.components.EdgeAutoPageIndicator
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
+import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.withNoteSaved
-import com.haooz.nexioui.interaction.InteractiveHighlight
-import com.haooz.softglass.GlassEnvironment
-import com.haooz.nexioui.motion.CustomizePageEasing
-import com.haooz.nexioui.motion.OobeCubicOutEasing
-import com.haooz.nexioui.motion.OobeQuartOutEasing
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
-import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
-import com.haooz.nexioui.motion.morphClip
-import com.haooz.nexioui.motion.OobeSinOutEasing
-import com.haooz.nexioui.motion.OobeHomeSpringEasing
-import com.haooz.nexioui.motion.rememberMorphTransition
-import com.haooz.softglass.backdrop.GlassBackdrop
-import com.haooz.softglass.glass.SoftGlassStyle
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
-import com.haooz.chedule.ui.screens.AddCourseDialog
-import com.haooz.chedule.ui.screens.CombinationThumbnail
-import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.navigation.SettingsRoute
+import com.haooz.chedule.ui.screens.AddCourseDialog
+import com.haooz.chedule.ui.screens.CombinationThumbnail
+import com.haooz.chedule.ui.screens.CourseExpandOverlay
+import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
+import com.haooz.chedule.ui.screens.ExpandOverlayBlurDp
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
+import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.FeatureLog
 import com.haooz.chedule.ui.utils.HostedOverlay
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
@@ -105,27 +95,138 @@ import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.TransitionLayerImage
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
-import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
-import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
 import com.haooz.chedule.ui.utils.buildShareScheduleMap
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
+import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.loadScheduleThemeMode
+import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.saveScheduleThemeMode
-import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.Copy
 import com.haooz.nexioui.icon.extended.Delete
 import com.haooz.nexioui.icon.extended.Edit
 import com.haooz.nexioui.icon.extended.Paste
-
+import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.material.NexioGlassStyle
+import com.haooz.nexioui.motion.CustomizePageEasing
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
+import com.haooz.nexioui.motion.OobeCubicOutEasing
+import com.haooz.nexioui.motion.OobeHomeSpringEasing
+import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.OobeSinOutEasing
+import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.softglass.platform.isRenderEffectSupported
+import com.haooz.nexioui.window.addScreenCornerRect
 import com.haooz.nexioui.window.toShape
+import com.haooz.softglass.GlassEnvironment
+import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.GlassEffectScope
+import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
+import com.haooz.softglass.backdrop.drawBackdrop
+import com.haooz.softglass.backdrop.effects.blur
+import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.glass.BrightTone
+import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
+import com.haooz.softglass.glass.SoftGlassStyle
+import com.haooz.softglass.glass.ThemeFill
+import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.platform.isRenderEffectSupported
+import com.haooz.softglass.shape.ContinuousCapsule
+import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.datetime.LocalDate
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.milliseconds
+import androidx.compose.material3.Text as M3Text
+
+/** 时间胶囊与浮层卡片的上间距。 */
+private val DragTimeCapsuleGap = 4.dp
+
+/** 时间轴调课时的开始时间胶囊 */
+@Composable
+private fun DragStartMinuteCapsule(
+    text: String,
+    isDark: Boolean,
+    modifier: Modifier = Modifier,
+    backdrop: GlassBackdrop? = null,
+) {
+    val shape: Shape = ContinuousCapsule()
+    val shapeBlock: () -> Shape = remember { { shape } }
+    val glassOn = backdrop != null && AppMaterialSettings.glassEffectsEnabled()
+    val container = if (isDark) {
+        NexioTheme.colorScheme.surfaceContainer.copy(
+            alpha = AppMaterialSettings.glassSurfaceAlpha(0.84f, isLight = false)
+        )
+    } else {
+        Color(0xFFFAFAFA).copy(alpha = AppMaterialSettings.glassSurfaceAlpha(0.76f, isLight = true))
+    }
+    val content = if (isDark) Color.White else Color.Black.copy(alpha = 0.86f)
+    val glassStyle = AppMaterialSettings.chromeGlassStyle(
+        base = NexioGlassStyle,
+        isDark = isDark,
+        fill = ThemeFill,
+        tone = BrightTone,
+    )
+    val glassBlur = AppMaterialSettings.glassBlurDp()
+    val glassRedraw = LocalGlassRedrawSignal.current
+    val effects: GlassEffectScope.() -> Unit = remember(glassBlur, glassOn, glassStyle) {
+        {
+            if (glassOn) {
+                blur(glassBlur.dp.toPx())
+                runtimeShaderEffect(
+                    key = "LiveDragMinuteCapsuleGlass",
+                    shaderString = SOFT_GLASS_LIVE_SHADER,
+                    uniformShaderName = "content",
+                ) {
+                    applySoftGlass(
+                        style = glassStyle,
+                        width = size.width,
+                        height = size.height,
+                    )
+                }
+            }
+        }
+    }
+    val surface: DrawScope.() -> Unit = remember(container, glassRedraw) {
+        {
+            glassRedraw()
+            drawRect(container)
+        }
+    }
+    val glassModifier = if (glassOn) {
+        Modifier.drawBackdrop(
+            backdrop = backdrop,
+            shape = shapeBlock,
+            effects = effects,
+            shadow = null,
+            onDrawSurface = surface,
+        )
+    } else {
+        Modifier
+    }
+    Box(
+        modifier = modifier
+            .clip(ContinuousCapsule())
+            .then(glassModifier)
+            .then(if (glassOn) Modifier else Modifier.background(container, shape))
+            .padding(horizontal = 6.dp, vertical = 2.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        M3Text(
+            text = text,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+            color = content,
+            maxLines = 1,
+        )
+    }
+}
 
 /**
  * 课表主界面「浮层组」：浮动卡片 / 交换飞行、快捷菜单、课表外观页、课程展开大卡、详情页、切换课表、排班 loading。
@@ -139,6 +240,8 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
     isEntryAnimating: Boolean,
     /** 与网格卡片同一份柔光样式（采样源不同，参数必须严格一致） */
     scheduleGlassStyle: SoftGlassStyle,
+    /** 与网格卡片、落点遮罩共用的同一份柔光玻璃采样层：材质只认这一份 */
+    softGlassSurface: SoftGlassSurface? = null,
 ) {
     with(state) {
         val density = densityProvider
@@ -263,6 +366,19 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             backdrop = mainContentBackdrop,
                         )
                     }
+                    // 分钟级落点遮罩（格子落点走网格自己的遮罩）
+                    DropTargetMaskSurface(
+                        target = if (isFloatingCardDragging && !isPasteFlight) {
+                            minuteDropMaskBox()
+                        } else {
+                            null
+                        },
+                        origin = minuteDropOriginBox(),
+                        softGlassSurface = softGlassSurface,
+                        cardCornerRadius = displayAppearance.cardCornerRadius,
+                        isDark = overlayEffectiveDark,
+                        hasWallpaper = wallpaperBitmap != null,
+                    )
                     if (floatingCardVisible) {
                         val course = draggedCardCourse
                         if (course != null) {
@@ -333,6 +449,22 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                     // 浮层 Box 高度原样传给卡片：两者高度不同时按顶部对齐，浮层视觉中心会偏上。
                                     customCardHeightDp = with(density) { heightPx.toDp().value },
                                 )
+                                // 分钟级调课（时间轴整列、周视图里的自定义时间课）：
+                                // 卡片上方 4dp 挂着实时开始时间，松手前就能看清落到几点
+                                val dragMinute = minuteDragMinute
+                                if (isFloatingCardDragging && !isPasteFlight && dragMinute >= 0) {
+                                    DragStartMinuteCapsule(
+                                        text = minuteText(dragMinute),
+                                        isDark = overlayEffectiveDark,
+                                        backdrop = overlayGlassBackdrop,
+                                        modifier = Modifier
+                                            .align(Alignment.TopCenter)
+                                            // 按自身高度上移：胶囊高度随字号变，不写死间距
+                                            .graphicsLayer {
+                                                translationY = -size.height - DragTimeCapsuleGap.toPx()
+                                            },
+                                    )
+                                }
                             }
                         }
                     }
@@ -883,6 +1015,8 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         isDark = overlayEffectiveDark,
                         // 按钮玻璃在浮层之上再叠页面层，采到浮层下透出的页面内容
                         addButtonBackdrop = state.overlayGlassBackdrop,
+                        // 浮层自录一层，供盖在它上面的编辑弹窗叠采
+                        recordBackdrop = state.expandOverlayBackdrop,
                         // 冲突标红按实际时间判（自定义时间优先），与录入提示同一口径
                         sectionTimes = settingsViewModel.sectionTimes.collectAsState().value,
                         // 背景模糊跟形变进度同一条曲线：卡片长多少，底下就糊多少
@@ -907,10 +1041,20 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                     date = runCatching { LocalDate.parse(agenda.date) }.getOrNull(),
                                 )
                             } else {
+                                // 详情浮层里同样给「课程 / 日程」滑块：日程默认落在卡所在的这一天
+                                val addDate = runCatching {
+                                    TeachingWeekReorganization.datesForTeachingWeek(
+                                        LocalDate.parse(classStartTime.replace("/", "-")),
+                                        request.viewingWeek,
+                                        teachingWeekRules,
+                                    ).getOrNull(course.dayOfWeek - 1)
+                                }.getOrNull()
                                 viewModel.showAddDialog(
-                                    course.dayOfWeek,
-                                    course.startSection,
-                                    course.endSection,
+                                    dayOfWeek = course.dayOfWeek,
+                                    startSection = course.startSection,
+                                    endSection = course.endSection,
+                                    allowAgenda = true,
+                                    date = addDate,
                                 )
                             }
                         },
@@ -1213,6 +1357,10 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
         val addDialogAllowAgenda by viewModel.addDialogAllowAgenda.collectAsState()
         val addDialogDate by viewModel.addDialogDate.collectAsState()
         val addDialogEditingAgenda by viewModel.editingAgenda.collectAsState()
+        val sheetGlassBackdrop = rememberCombinedBackdrop(
+            state.fullScreenBackdrop,
+            state.expandOverlayBackdrop,
+        )
         HostedOverlay(
             active = showAddDialog,
             abovePopups = true,
@@ -1221,7 +1369,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 show = showAddDialog,
                 course = addDialogEditingCourse,
                 selectedDay = viewModel.selectedDay.collectAsState().value,
-                liquidGlassBackdrop = state.fullScreenBackdrop,
+                liquidGlassBackdrop = sheetGlassBackdrop,
                 totalWeeks = totalWeeks,
                 totalSections = totalSections,
                 defaultStartSection = addDialogEditingCourse?.startSection ?: addDialogSelectedStart,
@@ -1240,6 +1388,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 },
                 onDismiss = { viewModel.hideDialog() },
                 onConfirm = { course ->
+                    // 添加时多天会连续回调多次，每次都是一条新课程；编辑只有一条、沿用原 id
                     if (addDialogEditingCourse != null) {
                         viewModel.updateCourse(course)
                         expandedCardRequest = expandedCardRequest?.let { current ->
@@ -1332,7 +1481,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                         coroutineScope.launch {
                             settingsPageBlurRadius.animateTo(
                                 0f,
-                                animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing),
+                                animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing),
                             )
                         }
                         coroutineScope.launch {
@@ -1371,6 +1520,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                 shrink.join()
                             }
                             settingsButtonHidden = false
+                            settingsPressFrozen = false
                             settingsMorphActive = false
                             settingsButtonRect = null
                             settingsCardSnapshot = null
@@ -1467,6 +1617,9 @@ private fun SettingsMorphOverlay(
         embedded = overlaidByRoute,
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
+        // 圆钮 → 整页：保持圆形不形变，
+        openCircleHold = 0.32f,
+        exitCircleHold = 0.24f,
     )
 
     Box(

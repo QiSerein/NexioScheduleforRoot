@@ -51,7 +51,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -85,7 +84,6 @@ import com.haooz.chedule.data.holiday.HolidayManager
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
-import com.haooz.chedule.data.model.CourseTimeResolver
 import com.haooz.chedule.data.model.SpecialBlock
 import com.haooz.chedule.data.model.SpecialItem
 import com.haooz.chedule.data.model.TeachingWeekReorganization
@@ -105,7 +103,6 @@ import com.haooz.chedule.ui.activities.main.PageLockedTopBarTheme
 import com.haooz.chedule.ui.activities.main.PagerJumpNeighbor
 import com.haooz.chedule.ui.components.HorizontalPageSwitch
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
-import com.haooz.chedule.ui.components.topBarPageDrag
 import com.haooz.chedule.ui.components.LocalPageStartPadding
 import com.haooz.chedule.ui.components.LocalSoftGlassSurface
 import com.haooz.chedule.ui.components.PageSwitchState
@@ -116,8 +113,12 @@ import com.haooz.chedule.ui.components.scheduleRevealLayer
 import com.haooz.chedule.ui.components.tabletNavSamplingSignal
 import com.haooz.chedule.ui.components.text.LocalTextMotionInstant
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.chedule.ui.screens.buildExpandCardChain
+import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.LocalHostNavigation
+import com.haooz.chedule.ui.utils.cardLayerItem
+import com.haooz.chedule.ui.utils.cardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
@@ -126,29 +127,27 @@ import com.haooz.chedule.ui.utils.screenHeightDp
 import com.haooz.chedule.ui.utils.screenWidthDp
 import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
-import com.haooz.chedule.ui.screens.buildExpandCardChain
-import com.haooz.chedule.ui.screens.toExpandCourse
+import com.haooz.nexioui.overscroll.LocalOverScrollState
+import com.haooz.nexioui.overscroll.OverScrollState
+import com.haooz.nexioui.scrolledge.scrollEdge
+import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
+import com.haooz.nexioui.theme.NexioTheme
+import com.haooz.nexioui.topappbar.SharedScrollBehavior
+import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import com.haooz.softglass.shape.addContinuousRoundRect
-import kotlin.math.abs
-import kotlin.math.roundToInt
-import kotlin.time.Duration.Companion.milliseconds
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.datetime.LocalDate
 import kotlinx.datetime.isoDayNumber
-import com.haooz.nexioui.topappbar.SharedScrollBehavior
-import com.haooz.nexioui.window.isTabletWidth
-import com.haooz.nexioui.theme.NexioTheme
-import com.haooz.nexioui.overscroll.LocalOverScrollState
-import com.haooz.nexioui.overscroll.OverScrollState
-import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
-import com.haooz.nexioui.scrolledge.scrollEdge
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * 一页课表的几何快照，供长按浮层、落点检测与写库换算。
@@ -168,6 +167,8 @@ data class ScheduleGridGeometry(
     val blockedColumns: Set<Int> = emptySet(),
     /** 节次 → 顶部 y（dp），取 [computeSpecialGridLayout]；定位必须用它，不能用节次高度现算。 */
     val sectionTopDp: Map<Int, Float> = emptyMap(),
+    /** 网格内容总高（dp）：自定义时间课的列底与落点遮罩都用它。 */
+    val contentBottomDp: Float = 0f,
 )
 
 @Composable
@@ -186,11 +187,11 @@ fun MainScheduleScreen(
     /** 长距跳转借位页：让相邻页临时显示目标周。 */
     jumpNeighbor: PagerJumpNeighbor? = null,
     draggingCourseSlots: Set<Pair<String, Int>> = emptySet(),
+    /** 落点收尾后要入场强调的课程 id；lambda 让卡片各自读，不牵动整页。 */
+    enterEmphasisCourseIds: () -> Set<String> = { emptySet() },
     onCourseExpand: (
         courses: List<Course>, anchor: Rect, week: Int, sourceLayerOrder: List<String>
     ) -> Unit = { _, _, _, _ -> },
-    /** 点日程卡：与课程同一套全屏展开浮层 */
-    onAgendaExpand: (item: AgendaItem, anchor: Rect, week: Int) -> Unit = { _, _, _ -> },
     expandedCourseIds: Set<String> = emptySet(),
     // 空白格长按：返回 Root 绝对坐标供上层定位快捷菜单
     onEmptyLongPress: (
@@ -219,6 +220,8 @@ fun MainScheduleScreen(
     appearance: AppearanceConfig = AppearanceConfig(),
     /** 周页呈现方式：网格（可编辑）或时间轴（按真实时间比例、只读）。 */
     scheduleViewMode: ScheduleViewMode = ScheduleViewMode.WEEK,
+    /** 时间轴拖拽几何：每列登记 root 坐标，落点按分钟算（节次几何在时间轴上没有意义）。 */
+    timelineDragProbe: TimelineDragProbe = remember { TimelineDragProbe() },
     /** 切换周页呈现方式（「更多」菜单里的「视图管理」二级菜单调用）。 */
     onScheduleViewModeChange: (ScheduleViewMode) -> Unit = {},
     liquidGlassBackdrop: GlassBackdrop? = null,
@@ -273,7 +276,6 @@ fun MainScheduleScreen(
 
     val isTablet = isTabletWidth()
     val density = LocalDensity.current
-    val hapticFeedback = LocalHapticFeedback.current
     // 沉浸式：滚动视口不避开底栏，底部留白写进滚动 layout 高度
     val nativeChromeInset = LocalHostNavigation.current
         ?.takeIf { it.showsNativeTabBar && !isTablet }
@@ -543,7 +545,7 @@ fun MainScheduleScreen(
         while (true) {
             val next = computeOngoingIds()
             if (next != ongoingCourseIdsState.ids) ongoingCourseIdsState.ids = next
-            delay(30_000L)
+            delay(30_000L.milliseconds)
         }
     }
     // 数据或周次一变立刻重算，不等节拍
@@ -564,7 +566,7 @@ fun MainScheduleScreen(
 
     val contentBackdrop = chrome?.contentBackdrop ?: rememberLayerBackdrop()
     val glassLayersEnabled =
-        !com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier() && chrome != null
+        !AppMaterialSettings.isNoneTier() && chrome != null
     val wallpaperBackdrop = chrome?.wallpaperBackdrop
     val chromeBackdrop: GlassBackdrop = if (wallpaperBackdrop != null) {
         rememberCombinedBackdrop(wallpaperBackdrop, contentBackdrop)
@@ -710,6 +712,7 @@ fun MainScheduleScreen(
                 onPendingChange = onPendingChange,
                 draggingSlotsState = draggingSlotsState,
                 touchState = touchState,
+                timelineDragProbe = timelineDragProbe,
                 scrollInProgress = scheduleScrollInProgress,
                 glassRedrawSignal = glassRedrawSignal,
                 overScrollState = overScrollState,
@@ -721,11 +724,11 @@ fun MainScheduleScreen(
                 onGridGeometryChange = onGridGeometryChange,
                 onCourseLongPress = onCourseLongPress,
                 onCourseExpand = onCourseExpand,
-                onAgendaExpand = onAgendaExpand,
                 expandedCourseIds = expandedCourseIds,
                 onEmptyLongPress = onEmptyLongPress,
                 dateForTeachingPosition = dateForTeachingPosition,
                 specialItemEditor = specialItemEditor,
+                enterEmphasisCourseIds = enterEmphasisCourseIds,
             )
         }
 
@@ -817,7 +820,8 @@ fun MainScheduleScreen(
             Box(
                 Modifier.then(
                     if (glassLayersEnabled && topBarLayerWanted) {
-                        Modifier.layerBackdrop(topBarBackdrop)
+                        // 门控已保证只在「更多」菜单展开期间挂层，菜单本体逐帧在动
+                        Modifier.layerBackdrop(topBarBackdrop, alwaysRecord = true)
                     } else {
                         Modifier
                     }
@@ -978,7 +982,10 @@ private class WeekDataCache(
         days.associateWith { dayOfWeek ->
             val date = dateForPosition(week, dayOfWeek)
                 ?: return@associateWith DaySchedule(
-                    dayOfWeek, week, emptyList(), false, false, emptySet(), emptySet()
+                    dayOfWeek, week, emptyList(), false,
+                    isWorkSwap = false,
+                    exemptCourseIds = emptySet(),
+                    cancelledCourseIds = emptySet()
                 )
             val dateText = date.toString()
             val swap = workswapIndex[dateText]
@@ -1146,6 +1153,7 @@ private fun ScheduleWeekPage(
     onPendingChange: (Int, Int) -> Unit,
     draggingSlotsState: DraggingSlotsState,
     touchState: ScheduleTouchState,
+    timelineDragProbe: TimelineDragProbe,
     scrollInProgress: MutableState<Boolean>,
     glassRedrawSignal: () -> Unit,
     overScrollState: OverScrollState,
@@ -1157,11 +1165,11 @@ private fun ScheduleWeekPage(
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
-    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     specialItemEditor: SpecialItemEditorState,
+    enterEmphasisCourseIds: () -> Set<String>,
 ) {
     // 借位页：长距跳转期间这一页临时按目标周出内容
     val page = jumpNeighbor?.resolve(physicalPage) ?: physicalPage
@@ -1189,6 +1197,8 @@ private fun ScheduleWeekPage(
                 } else {
                     EmptyOngoingCourseIds
                 },
+                // 网格与时间轴共用同一份 provider
+                LocalEnterEmphasisCourseIds provides enterEmphasisCourseIds,
             ) {
                 if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
                     TimelineWeekPage(
@@ -1204,9 +1214,11 @@ private fun ScheduleWeekPage(
                         dateForTeachingPosition = dateForTeachingPosition,
                         onCourseLongPress = onCourseLongPress,
                         onCourseExpand = onCourseExpand,
-                        onAgendaExpand = onAgendaExpand,
                         expandedCourseIds = expandedCourseIds,
                         draggingSlotsState = draggingSlotsState,
+                        dragProbe = timelineDragProbe,
+                        physicalPage = physicalPage,
+                        touchState = touchState,
                     )
                 } else {
                     WeekGridPage(
@@ -1231,7 +1243,6 @@ private fun ScheduleWeekPage(
                         onGridGeometryChange = onGridGeometryChange,
                         onCourseLongPress = onCourseLongPress,
                         onCourseExpand = onCourseExpand,
-                        onAgendaExpand = onAgendaExpand,
                         expandedCourseIds = expandedCourseIds,
                         onEmptyLongPress = onEmptyLongPress,
                         dateForTeachingPosition = dateForTeachingPosition,
@@ -1258,27 +1269,32 @@ private fun TimelineWeekPage(
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
-    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     draggingSlotsState: DraggingSlotsState,
+    dragProbe: TimelineDragProbe,
+    /** 物理页号：探针的列按它登记，翻周动画里只读当前页 */
+    physicalPage: Int,
+    touchState: ScheduleTouchState,
 ) {
     // 空白处点出的待添加槽位（只在本页有效）
     var pendingAdd by remember(page) { mutableStateOf<TimelinePendingAdd?>(null) }
     val agendaItems by viewModel.agendaItems.collectAsState()
+    // 教学周重组把整列摘掉的那几天：拖拽能命中但落不进去（与网格 blockedColumns 同口径）
+    val blockedTimelineColumns = remember(week, dayRange) {
+        dayRange.filter { dateForTeachingPosition(week, it) == null }.toSet()
+    }
     // 列表身份要稳定：TimelineWeekGrid 按 days 内容做 remember，每次重组新建会重复布局
     val timelineDays = remember(dayRange, weekData, week, agendaItems) {
         dayRange.map { day ->
             val info = weekData.day(week, day)
-            // 日程按真实日期匹配：调休列显示的是别的星期的课，但它的日期就是那一格的日子
-            val dateKey = dateForTeachingPosition(week, day)?.toString()
+            // 日程按真实日期匹配（含重复规则铺到这一天的）：调休列显示的是别的星期的课，但它的日期就是那一格的日子
+            val date = dateForTeachingPosition(week, day)
             TimelineDay(
                 day = day,
                 displayWeek = info?.displayWeek ?: week,
                 displayDay = info?.displayDay ?: day,
                 courses = info?.courses.orEmpty(),
-                agenda = if (dateKey == null) emptyList() else {
-                    agendaItems.filter { it.date == dateKey }
-                },
+                agenda = date?.let { d -> agendaItems.filter { it.occursOn(d) } }.orEmpty(),
                 cancelledIds = info?.cancelledCourseIds.orEmpty(),
                 exemptIds = info?.exemptCourseIds.orEmpty(),
                 isHoliday = info?.isHoliday ?: false,
@@ -1311,14 +1327,17 @@ private fun TimelineWeekPage(
         scrollState = externalScrollState,
         scrollBehavior = scheduleScrollBehavior,
         pendingAdd = pendingAdd,
-        // 点空白：先立一张加号卡片（上下中心落在点下的那一分钟）
+        // 点空白：先立一张加号卡片。卡片以点击处为中心，起点吸附到整点/一刻钟
         onEmptyTap = { day, minute ->
             if (dateForTeachingPosition(week, day.day) != null) {
-                val section = sectionAtMinute(config.sectionTimes, minute)
+                val duration = sectionMinutesOf(
+                    config.sectionTimes,
+                    sectionAtMinute(config.sectionTimes, minute),
+                )
                 pendingAdd = TimelinePendingAdd(
                     day = day.day,
-                    centerMinute = minute,
-                    durationMinutes = sectionMinutesOf(config.sectionTimes, section),
+                    startMinute = addStartMinuteForTap(minute, duration),
+                    durationMinutes = duration,
                 )
             }
         },
@@ -1341,14 +1360,16 @@ private fun TimelineWeekPage(
         // 与课程卡同一入口：把这一格叠着的一摞（课程 + 日程）一起摊开
         onAgendaExpand = { item, anchor ->
             val day = timelineDays.firstOrNull { d -> d.agenda.any { it.id == item.id } }
+            // 调休列映射到别的星期时，周次必须取这一列的显示周，否则日程会被当成「别周的」剔出这一摞
+            val displayWeek = day?.displayWeek ?: week
             val chain = buildExpandCardChain(
-                target = item.toExpandCourse(week),
+                target = item.toExpandCourse(displayWeek),
                 courses = day?.courses.orEmpty(),
                 agenda = day?.agenda.orEmpty(),
-                week = week,
+                week = displayWeek,
                 sectionTimes = config.sectionTimes,
             )
-            onCourseExpand(chain.courses, anchor, week, chain.sourceOrder)
+            onCourseExpand(chain.courses, anchor, displayWeek, chain.sourceOrder)
         },
         onCourseLongPress = onCourseLongPress,
         hiddenSlotsState = draggingSlotsState,
@@ -1369,9 +1390,7 @@ private fun TimelineWeekPage(
                 )
                 onCourseExpand(
                     coursesAtSlot.orderFrom(course), anchor, displayWeek,
-                    coursesAtSlot.sourceLayerOrder(
-                        displayWeek, viewModel.courses.value, config.sectionTimes
-                    ),
+                    coursesAtSlot.sourceLayerOrder(displayWeek, config.sectionTimes),
                 )
             } else {
                 val chain = buildExpandCardChain(
@@ -1385,6 +1404,10 @@ private fun TimelineWeekPage(
             }
         },
         expandedCourseIds = expandedCourseIds,
+        page = physicalPage,
+        dragProbe = dragProbe,
+        blockedColumns = blockedTimelineColumns,
+        touchState = touchState,
         modifier = Modifier.fillMaxSize(),
         glassBehindCards = { _ ->
             // 柔光玻璃由每张卡自己画
@@ -1416,7 +1439,6 @@ private fun WeekGridPage(
     onGridGeometryChange: (ScheduleGridGeometry) -> Unit,
     onCourseLongPress: (Course, Float, Float, Float, Float, Int) -> Unit,
     onCourseExpand: (List<Course>, Rect, Int, List<String>) -> Unit,
-    onAgendaExpand: (AgendaItem, Rect, Int) -> Unit,
     expandedCourseIds: Set<String>,
     onEmptyLongPress: (Int, Int, Float, Float, Float, Float, Int, Int) -> Unit,
     dateForTeachingPosition: (Int, Int) -> LocalDate?,
@@ -1427,7 +1449,6 @@ private fun WeekGridPage(
 
     // 日程按真实日期落到列上，与时间轴视图同一口径
     val agendaItems by viewModel.agendaItems.collectAsState()
-    val agendaByDate = remember(agendaItems) { agendaItems.groupBy { it.date } }
 
     Column(
         modifier = Modifier
@@ -1485,6 +1506,7 @@ private fun WeekGridPage(
                     pageWeek = week,
                     blockedColumns = blocked,
                     sectionTopDp = config.grid.sectionTop,
+                    contentBottomDp = config.grid.totalHeight,
                 )
             }
 
@@ -1611,7 +1633,6 @@ private fun WeekGridPage(
                         // 关闭时整条绘制直接跳过，稳态不产生任何线段
                         if (progress <= 0f) return@drawBehind
                         val line = lineColor.copy(alpha = lineColor.alpha * progress)
-                        val hairline = hairlinePx
                         val columnCount = dayRange.size
                         val dayWidthPx = if (columnCount > 0) {
                             (size.width - sectionWidthPx) / columnCount
@@ -1619,13 +1640,13 @@ private fun WeekGridPage(
                             0f
                         }
                         // 分界带中间不画，不贯穿午/晚休
-                        val topEdgeY = hairline / 2f
-                        val bottomEdgeY = size.height - hairline / 2f
+                        val topEdgeY = hairlinePx / 2f
+                        val bottomEdgeY = size.height - hairlinePx / 2f
                         drawLine(
                             color = line,
                             start = Offset(sectionWidthPx, topEdgeY),
                             end = Offset(size.width, topEdgeY),
-                            strokeWidth = hairline,
+                            strokeWidth = hairlinePx,
                         )
                         var lastY = topEdgeY
                         for (y in gridRowYsPx) {
@@ -1636,7 +1657,7 @@ private fun WeekGridPage(
                                 color = line,
                                 start = Offset(sectionWidthPx, lineY),
                                 end = Offset(size.width, lineY),
-                                strokeWidth = hairline,
+                                strokeWidth = hairlinePx,
                             )
                         }
                         if (bottomEdgeY > lastY + 1f) {
@@ -1644,14 +1665,14 @@ private fun WeekGridPage(
                                 color = line,
                                 start = Offset(sectionWidthPx, bottomEdgeY),
                                 end = Offset(size.width, bottomEdgeY),
-                                strokeWidth = hairline,
+                                strokeWidth = hairlinePx,
                             )
                         }
                         if (dayWidthPx > 0f) {
                             for (index in 0..columnCount) {
                                 val x = if (index == columnCount) {
                                     // 内缩半个线宽，右封边才不会被裁掉一半
-                                    size.width - hairline / 2f
+                                    size.width - hairlinePx / 2f
                                 } else {
                                     sectionWidthPx + dayWidthPx * index
                                 }
@@ -1663,7 +1684,7 @@ private fun WeekGridPage(
                                             color = line,
                                             start = Offset(x, segStart),
                                             end = Offset(x, segEnd),
-                                            strokeWidth = hairline,
+                                            strokeWidth = hairlinePx,
                                         )
                                     }
                                     segStart = bandBottom.coerceIn(0f, size.height).coerceAtLeast(segStart)
@@ -1673,7 +1694,7 @@ private fun WeekGridPage(
                                         color = line,
                                         start = Offset(x, segStart),
                                         end = Offset(x, size.height),
-                                        strokeWidth = hairline,
+                                        strokeWidth = hairlinePx,
                                     )
                                 }
                             }
@@ -1711,25 +1732,25 @@ private fun WeekGridPage(
                     val addDayForCol = if (isWorkSwap) displayDayForCol else dayOfWeek
                     val addWeekForCol = if (isWorkSwap) displayWeekForDay else -1
 
+                    // 当天日程按真实日期匹配（调休列显示别的星期的课，日程跟这一格的日期）
+                    val dayAgenda = remember(dayOfWeek, week, agendaItems, dateForTeachingPosition) {
+                        dateForTeachingPosition(week, dayOfWeek)
+                            ?.let { date -> agendaItems.filter { it.occursOn(date) } }
+                            .orEmpty()
+                    }
                     val stableOnCourseClick: (Course, Rect) -> Unit = remember(
-                        viewModel, onCourseExpand, page, dayOfWeek, week, displayWeekForDay,
+                        onCourseExpand, dayInfo, dayAgenda, displayWeekForDay,
                         config.sectionTimes
                     ) {
                         { course, anchor ->
-                            val coursesAtSlot = viewModel.getCoursesAtSlot(
-                                displayWeekForDay,
-                                course.dayOfWeek,
-                                course.startSection,
-                                course.endSection,
-                                startTime = course.customStartTime.takeIf { course.hasValidCustomTime() },
-                                endTime = course.customEndTime.takeIf { course.hasValidCustomTime() },
+                            val chain = buildExpandCardChain(
+                                target = course,
+                                courses = dayInfo?.courses.orEmpty(),
+                                agenda = dayAgenda,
+                                week = displayWeekForDay,
+                                sectionTimes = config.sectionTimes,
                             )
-                            onCourseExpand(
-                                coursesAtSlot.orderFrom(course), anchor, displayWeekForDay,
-                                coursesAtSlot.sourceLayerOrder(
-                                    displayWeekForDay, viewModel.courses.value, config.sectionTimes
-                                ),
-                            )
+                            onCourseExpand(chain.courses, anchor, displayWeekForDay, chain.sourceOrder)
                         }
                     }
                     // 休课日列永远渲染为空：键里带 dateForTeachingPosition，改完重组回主页不会沿用旧判断
@@ -1778,11 +1799,6 @@ private fun WeekGridPage(
                             onCourseLongPress(course, left, top, width, height, cWeek)
                         }
                     }
-                    // 当天日程按真实日期匹配（调休列显示别的星期的课，日程跟这一格的日期）
-                    val dayAgenda = remember(dayOfWeek, week, agendaByDate, dateForTeachingPosition) {
-                        val dateKey = dateForTeachingPosition(week, dayOfWeek)?.toString()
-                        if (dateKey == null) emptyList() else agendaByDate[dateKey].orEmpty()
-                    }
                     val stableOnAgendaClick: (AgendaItem, Rect) -> Unit = remember(
                         onCourseExpand, dayInfo, dayAgenda, week, displayWeekForDay,
                         config.sectionTimes
@@ -1790,7 +1806,7 @@ private fun WeekGridPage(
                         { item, anchor ->
                             // 同时间轴视图：把这一格叠着的一摞一起摊开
                             val chain = buildExpandCardChain(
-                                target = item.toExpandCourse(week),
+                                target = item.toExpandCourse(displayWeekForDay),
                                 courses = dayInfo?.courses.orEmpty(),
                                 agenda = dayAgenda,
                                 week = displayWeekForDay,
@@ -1953,7 +1969,6 @@ private fun BreakDivider(offsetY: Int, text: String, config: WeekPageConfig) {
     val dividerCornerRadius = 10.dp
     val dividerShape = remember { ContinuousRoundedRectangle(dividerCornerRadius) }
     val dividerHorizontalPadding = if (config.isTablet) 24.dp else 4.dp
-    val density = LocalDensity.current
     val baseColor = when {
         config.hasWallpaper -> Color.Transparent
         NexioTheme.isDynamicColor -> NexioTheme.colorScheme.surfaceContainerHigh
@@ -2011,7 +2026,10 @@ private fun BreakDivider(offsetY: Int, text: String, config: WeekPageConfig) {
     }
 }
 
-/** 拖拽落点遮罩：位置/尺寸弹簧跟随，出现从源格滑入，消失仅淡出。 */
+/**
+ * 拖拽落点遮罩（节次格）：把「落点格」算成像素框，画的动作交给 [DropTargetMaskSurface]。
+ * 分钟级落点（自定义时间课 / 时间轴）走的是同一个 Surface，材质与动画只有这一份实现。
+ */
 @Composable
 private fun AnimatedDropTargetMask(
     softGlassSurface: SoftGlassSurface? = null,
@@ -2026,23 +2044,9 @@ private fun AnimatedDropTargetMask(
     hasWallpaper: Boolean,
 ) {
     val density = LocalDensity.current
-    val left = remember { Animatable(0f) }
-    val top = remember { Animatable(0f) }
-    val width = remember { Animatable(0f) }
-    val height = remember { Animatable(0f) }
-    val maskAlpha = remember { Animatable(0f) }
-    val lastTarget = remember { mutableStateOf<DropMaskBox?>(null) }
-
     // 落点在这里求值：跨格时只重组遮罩这一小块
     val highlight = dropHighlight()
     val originHighlight = dropHighlightOrigin()
-
-    // 没有落点且遮罩已淡尽时不挂这棵树；判据走 derivedStateOf 避免逐帧重建子组合
-    val hasTarget = highlight != null || originHighlight != null
-    val mounted by remember(hasTarget) {
-        derivedStateOf { hasTarget || maskAlpha.value > 0.01f }
-    }
-    if (!mounted) return
 
     BoxWithConstraints(
         modifier = Modifier
@@ -2058,7 +2062,6 @@ private fun AnimatedDropTargetMask(
         val dayCount = pageDayRange.size.coerceAtLeast(1)
         val dayW = ((maxW - padStart - sectionWidth - padEnd) / dayCount).coerceAtLeast(0f)
         val dayAreaLeft = padStart + sectionWidth
-        val cornerPx = with(density) { cardCornerRadius.dp.toPx() }
 
         val boxOf: (Pair<Int, IntRange>?) -> DropMaskBox? = remember(
             pageDayRange, grid, cardHeightPerSection, dayW, dayAreaLeft, density, padH, padV
@@ -2087,136 +2090,150 @@ private fun AnimatedDropTargetMask(
                 }
             }
         }
-        val targetBox = remember(highlight, boxOf) { boxOf(highlight) }
-        val originBox = remember(originHighlight, boxOf) { boxOf(originHighlight) }
 
-        LaunchedEffect(targetBox) {
-            if (targetBox == null) {
-                maskAlpha.animateTo(
-                    0f,
-                    tween(durationMillis = 180, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f))
-                )
-                lastTarget.value = null
-            } else {
-                val prev = lastTarget.value
-                val wasVisible = maskAlpha.value > 0.05f && prev != null
-                val spec = spring<Float>(dampingRatio = 0.95f, stiffness = 800f)
-                if (!wasVisible) {
-                    // 出现：从源课格连续滑入落点（无源时在落点淡入）
-                    val from = originBox ?: targetBox
-                    left.snapTo(from.left)
-                    top.snapTo(from.top)
-                    width.snapTo(from.width)
-                    height.snapTo(from.height)
-                    maskAlpha.snapTo(0f)
-                    launch {
-                        maskAlpha.animateTo(
-                            1f,
-                            tween(durationMillis = 180, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))
-                        )
-                    }
-                    if (from != targetBox) {
-                        launch { left.animateTo(targetBox.left, spec) }
-                        launch { top.animateTo(targetBox.top, spec) }
-                        launch { width.animateTo(targetBox.width, spec) }
-                        launch { height.animateTo(targetBox.height, spec) }
-                    }
-                } else {
-                    launch { left.animateTo(targetBox.left, spec) }
-                    launch { width.animateTo(targetBox.width, spec) }
-                    launch { height.animateTo(targetBox.height, spec) }
-                    launch { top.animateTo(targetBox.top, spec) }
-                    if (maskAlpha.value < 1f) {
-                        launch { maskAlpha.animateTo(1f, tween(durationMillis = 180)) }
-                    }
-                }
-                lastTarget.value = targetBox
-            }
-        }
-
-        val solidColor =
-            (if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.primary else Color(0xFF9E9E9E))
-                .copy(alpha = if (isDark) 0.13f else 0.15f)
-        val glassSurface = if (NexioTheme.isDynamicColor) {
-            NexioTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.64f else 0.5f)
-        } else if (isDark) {
-            Color(0xFF242424).copy(alpha = 0.64f)
-        } else {
-            Color(0xFFF0F0F0).copy(alpha = 0.5f)
-        }
-        val maskShape = remember(cardCornerRadius) { ContinuousRoundedRectangle(cardCornerRadius.dp) }
-        val maskOrigin = remember { arrayOf(Offset.Zero) }
-        val glassRedraw = LocalGlassRedrawSignal.current
-        // 遮罩位置/尺寸由 Animatable 每帧驱动，必须读进绘制失效信号
-        val maskRedraw: () -> Unit = remember(left, top, width, height, glassRedraw) {
-            {
-                left.value
-                top.value
-                width.value
-                height.value
-                glassRedraw()
-            }
-        }
-        val maskGlassModifier = remember(
-            softGlassSurface, cardCornerRadius, density, maskRedraw
-        ) {
-            softGlassSurface?.modifier(
-                density = density,
-                radiusPx = with(density) { cardCornerRadius.dp.toPx() },
-                origin = { maskOrigin[0] },
-                redraw = maskRedraw,
-            )
-        }
-
-        if (hasWallpaper && maskGlassModifier != null) {
-            // 柔光玻璃表面：offset + layout 跟动画几何，alpha 走 graphicsLayer
-            Box(
-                modifier = Modifier
-                    .offset {
-                        IntOffset(left.value.roundToInt(), top.value.roundToInt())
-                    }
-                    .layout { measurable, _ ->
-                        val widthPx = width.value.roundToInt().coerceAtLeast(0)
-                        val heightPx = height.value.roundToInt().coerceAtLeast(0)
-                        val placeable = measurable.measure(Constraints.fixed(widthPx, heightPx))
-                        layout(widthPx, heightPx) { placeable.place(0, 0) }
-                    }
-                    .onGloballyPositioned { maskOrigin[0] = it.positionInWindow() }
-                    .graphicsLayer { alpha = maskAlpha.value }
-                    .then(maskGlassModifier)
-                    .background(glassSurface, maskShape)
-            )
-        } else {
-            // 纯色路径：drawBehind 读 Animatable，位移/尺寸/透明度均不触发重组
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(grid.totalHeight.dp)
-                    // 独立图层：拖拽跨格时只重画这一层圆角矩形
-                    .graphicsLayer { }
-                    .drawBehind {
-                        val value = maskAlpha.value
-                        if (value <= 0.01f) return@drawBehind
-                        // G2 连续圆角：path 在原点生成，再平移到落点
-                        val path = Path().apply {
-                            addPath(
-                                Path().addContinuousRoundRect(
-                                    width = width.value, height = height.value, cornerRadius = cornerPx,
-                                ),
-                                Offset(left.value, top.value),
-                            )
-                        }
-                        drawPath(
-                            path = path,
-                            color = solidColor.copy(alpha = solidColor.alpha * value),
-                        )
-                    }
-            )
-        }
+        DropTargetMaskSurface(
+            target = boxOf(highlight),
+            origin = boxOf(originHighlight),
+            softGlassSurface = softGlassSurface,
+            cardCornerRadius = cardCornerRadius,
+            isDark = isDark,
+            hasWallpaper = hasWallpaper,
+        )
     }
 }
 
-private data class DropMaskBox(
+/**
+ * 落点遮罩的唯一实现：位置/尺寸弹簧跟随，出现从源框滑入，消失仅淡出
+ */
+@Composable
+internal fun DropTargetMaskSurface(
+    target: DropMaskBox?,
+    origin: DropMaskBox?,
+    softGlassSurface: SoftGlassSurface? = null,
+    cardCornerRadius: Float,
+    isDark: Boolean,
+    hasWallpaper: Boolean,
+) {
+    val density = LocalDensity.current
+    val left = remember { Animatable(0f) }
+    val top = remember { Animatable(0f) }
+    val width = remember { Animatable(0f) }
+    val height = remember { Animatable(0f) }
+    val maskAlpha = remember { Animatable(0f) }
+    val lastTarget = remember { mutableStateOf<DropMaskBox?>(null) }
+
+    // 没有落点且遮罩已淡尽时不挂这棵树；判据走 derivedStateOf 避免逐帧重建子组合
+    val hasTarget = target != null || origin != null
+    val mounted by remember(hasTarget) {
+        derivedStateOf { hasTarget || maskAlpha.value > 0.01f }
+    }
+    if (!mounted) return
+
+    LaunchedEffect(target) {
+        if (target == null) {
+            maskAlpha.animateTo(
+                0f,
+                tween(durationMillis = 180, easing = CubicBezierEasing(0.4f, 0f, 1f, 1f))
+            )
+            lastTarget.value = null
+        } else {
+            val prev = lastTarget.value
+            val wasVisible = maskAlpha.value > 0.05f && prev != null
+            val spec = spring<Float>(dampingRatio = 0.95f, stiffness = 800f)
+            if (!wasVisible) {
+                // 出现：从源框连续滑入落点（无源时在落点淡入）
+                val from = origin ?: target
+                left.snapTo(from.left)
+                top.snapTo(from.top)
+                width.snapTo(from.width)
+                height.snapTo(from.height)
+                maskAlpha.snapTo(0f)
+                launch {
+                    maskAlpha.animateTo(
+                        1f,
+                        tween(durationMillis = 180, easing = CubicBezierEasing(0.2f, 0.8f, 0.2f, 1f))
+                    )
+                }
+                if (from != target) {
+                    launch { left.animateTo(target.left, spec) }
+                    launch { top.animateTo(target.top, spec) }
+                    launch { width.animateTo(target.width, spec) }
+                    launch { height.animateTo(target.height, spec) }
+                }
+            } else {
+                launch { left.animateTo(target.left, spec) }
+                launch { width.animateTo(target.width, spec) }
+                launch { height.animateTo(target.height, spec) }
+                launch { top.animateTo(target.top, spec) }
+                if (maskAlpha.value < 1f) {
+                    launch { maskAlpha.animateTo(1f, tween(durationMillis = 180)) }
+                }
+            }
+            lastTarget.value = target
+        }
+    }
+
+    val solidColor =
+        (if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.primary else Color(0xFF9E9E9E))
+            .copy(alpha = if (isDark) 0.13f else 0.15f)
+    val glassSurface = if (NexioTheme.isDynamicColor) {
+        NexioTheme.colorScheme.surfaceContainerHigh.copy(alpha = if (isDark) 0.64f else 0.5f)
+    } else if (isDark) {
+        Color(0xFF242424).copy(alpha = 0.64f)
+    } else {
+        Color(0xFFF0F0F0).copy(alpha = 0.5f)
+    }
+    val maskShape = remember(cardCornerRadius) { ContinuousRoundedRectangle(cardCornerRadius.dp) }
+    val maskOrigin = remember { arrayOf(Offset.Zero) }
+    val glassRedraw = LocalGlassRedrawSignal.current
+    // 遮罩位置/尺寸由 Animatable 每帧驱动，必须读进绘制失效信号
+    val maskRedraw: () -> Unit = remember(left, top, width, height, glassRedraw) {
+        {
+            left.value
+            top.value
+            width.value
+            height.value
+            glassRedraw()
+        }
+    }
+    val maskGlassModifier = remember(
+        softGlassSurface, cardCornerRadius, density, maskRedraw
+    ) {
+        softGlassSurface?.modifier(
+            density = density,
+            radiusPx = with(density) { cardCornerRadius.dp.toPx() },
+            origin = { maskOrigin[0] },
+            redraw = maskRedraw,
+        )
+    }
+    val boxModifier = Modifier
+        .offset {
+            IntOffset(left.value.roundToInt(), top.value.roundToInt())
+        }
+        .layout { measurable, _ ->
+            val widthPx = width.value.roundToInt().coerceAtLeast(0)
+            val heightPx = height.value.roundToInt().coerceAtLeast(0)
+            val placeable = measurable.measure(Constraints.fixed(widthPx, heightPx))
+            layout(widthPx, heightPx) { placeable.place(0, 0) }
+        }
+        .onGloballyPositioned { maskOrigin[0] = it.positionInWindow() }
+        .graphicsLayer { alpha = maskAlpha.value }
+
+    if (hasWallpaper && maskGlassModifier != null) {
+        // 柔光玻璃表面：offset + layout 跟动画几何，alpha 走 graphicsLayer
+        Box(
+            modifier = boxModifier
+                .then(maskGlassModifier)
+                .background(glassSurface, maskShape)
+        )
+    } else {
+        Box(
+            modifier = boxModifier.background(solidColor, maskShape)
+        )
+    }
+}
+
+data class DropMaskBox(
     val left: Float,
     val top: Float,
     val width: Float,
@@ -2232,13 +2249,7 @@ private data class PagerWindowSnapshot(
     val dwelling: Boolean,
 )
 
-/**
- * 周 pager 宿主。
- *
- * 组合窗口的锚点在手势期间保持不动，停稳一小段时间后才追到落页：一次正常翻页全程
- * 只绘制已经组合好的页，新页的组合被挪到空闲帧，翻页动画里不再插入组合工作。
- * 首帧仍只组当前页，随后补相邻页。
- */
+/** 周 pager 宿主 */
 @Composable
 private fun WeekPagerHost(
     state: PageSwitchState,
@@ -2488,20 +2499,10 @@ private fun List<Course>.orderFrom(course: Course): List<Course> =
     listOf(course) + filter { it.id != course.id }
 
 /**
- * 源视图的真实绘制顺序（从底到顶）：非本周先画、本周后画；组内按开始时间倒序，
- * 即开始越早的越晚画、越在上面。与网格 / 时间轴同一口径，展开时才能「点哪层还是哪层」。
+ * 同一格这一摞卡的叠压序（从底到顶）：走全应用唯一 [cardLayerOrder]，展开时才能「点哪层还是哪层」。
+ * 只在找不到所属日（调休列映射到别的星期）时兜底，其余路径由 `buildExpandCardChain` 算。
  */
 private fun List<Course>.sourceLayerOrder(
     displayWeek: Int,
-    allCourses: List<Course>,
     sectionTimes: Map<Int, String>,
-): List<String> = sortedWith(
-    compareBy<Course> { if (it.isActiveInWeek(displayWeek)) 1 else 0 }
-        .thenByDescending {
-            CourseTimeResolver.startMinutes(it, sectionTimes) ?: (it.startSection * 60)
-        }
-        .thenBy { course ->
-            val index = allCourses.indexOfFirst { it.id == course.id }
-            if (index >= 0) index else Int.MAX_VALUE
-        }
-).map { it.id }
+): List<String> = cardLayerOrder(map { it.cardLayerItem(displayWeek, sectionTimes) })

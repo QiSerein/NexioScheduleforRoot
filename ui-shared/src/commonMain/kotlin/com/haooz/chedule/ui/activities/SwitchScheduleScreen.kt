@@ -99,6 +99,7 @@ import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.cardRevealLayer
 import com.haooz.chedule.ui.components.rememberCardRevealState
 import com.haooz.chedule.ui.components.text.material.Text
+import com.haooz.chedule.ui.components.overlayCardColors
 import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
@@ -116,6 +117,7 @@ import com.haooz.chedule.ui.utils.NativeDocumentActionEffect
 import com.haooz.chedule.ui.utils.NativeDocumentLeadingActionEffect
 import com.haooz.chedule.ui.utils.NativeDocumentOverlayEffect
 import com.haooz.chedule.ui.utils.NativeDocumentSecondaryActionEffect
+import com.haooz.chedule.ui.utils.PredictiveBackAnimation
 import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
 import com.haooz.chedule.ui.utils.clipDuringTransition
@@ -180,6 +182,8 @@ import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.ui.semantics.onClick as onSemanticsClick
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
+import com.haooz.nexioui.motion.resumeTween
+import com.haooz.nexioui.motion.resumeTweenBack
 
 /** 切换课表页底部胶囊的柔光 shader 缓存键：尺寸与其他玻璃件不同，不能共用 uniform。 */
 private const val LIVE_SWITCH_BAR_GLASS_KEY = "NexioSoftGlassLiveSwitchBar"
@@ -548,12 +552,6 @@ fun SwitchScheduleScreen(
         onBackCancelled = { }
     )
 
-    NavigationBackHandlerFor(
-        enabled = previewScheduleName != null && !isEditMode,
-        onBackCompleted = { closePreview() },
-        onBackCancelled = { }
-    )
-
     val displayTitle = when {
         isEditMode -> SwitchStr.editSchedule()
         else -> SwitchStr.allSchedules()
@@ -605,6 +603,21 @@ fun SwitchScheduleScreen(
     // 学期课表预览：按标准路由转场（栈顶右侧推入 / 退出，底层视差 + 压暗）
     val previewProgress = remember { Animatable(0f) }
     var previewTarget by remember { mutableStateOf<SemesterPreviewTarget?>(null) }
+    // 返回手势直接驱动预览层位移（与路由转场同一套跟手），松手后才收尾。
+    PredictiveBackAnimation(
+        enabled = previewScheduleName != null && !isEditMode,
+        initialProgress = { previewProgress.value },
+        onProgress = { previewProgress.snapTo(it) },
+        onDismissed = { closePreview() },
+        onCancelled = {
+            scope.launch {
+                previewProgress.animateTo(
+                    1f,
+                    resumeTween(previewProgress.value, NAV_ENTER_DURATION, NAV_ENTER_EASING),
+                )
+            }
+        },
+    )
     LaunchedEffect(previewScheduleName) {
         val name = previewScheduleName
         if (name != null) {
@@ -626,12 +639,12 @@ fun SwitchScheduleScreen(
             withFrameNanos { }
             previewProgress.animateTo(
                 1f,
-                tween(NAV_ENTER_DURATION, easing = NAV_ENTER_EASING),
+                resumeTween(previewProgress.value, NAV_ENTER_DURATION, NAV_ENTER_EASING),
             )
         } else {
             previewProgress.animateTo(
                 0f,
-                tween(NAV_EXIT_DURATION, easing = NAV_EXIT_EASING),
+                resumeTweenBack(previewProgress.value, NAV_EXIT_DURATION, NAV_EXIT_EASING),
             )
             previewTarget = null
         }
@@ -1919,16 +1932,12 @@ private fun MoveTargetRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     onClick: () -> Unit
 ) {
-    val cancelButtonColors = ButtonDefaults.textButtonColors()
-    val rowColor = remember(cancelButtonColors) {
-        cancelButtonColors.color.copy(alpha = cancelButtonColors.alpha)
-    }
     Card(
         modifier = Modifier.fillMaxWidth(),
         cornerRadius = 16.dp,
         showIndication = true,
         insideMargin = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
-        colors = CardDefaults.defaultColors(color = rowColor),
+        colors = overlayCardColors(),
         onClick = onClick
     ) {
         Row(

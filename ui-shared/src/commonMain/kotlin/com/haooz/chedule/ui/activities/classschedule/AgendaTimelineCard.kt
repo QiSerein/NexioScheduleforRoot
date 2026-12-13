@@ -5,7 +5,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.model.AgendaItem
@@ -47,7 +46,6 @@ internal fun AgendaTimelineCard(
     showLocation: Boolean = true,
     showNote: Boolean = true,
     captureSource: CourseCardSource = CourseCardSource.Schedule,
-    sourceOrder: Int = -1,
     onClick: (Rect) -> Unit,
 ) {
     val cardModel = remember(item) { item.toCardCourse() }
@@ -79,9 +77,7 @@ internal fun AgendaTimelineCard(
         timeEndMinute = endMinute,
         showClassroom = showLocation,
         showTeacher = showNote,
-        dragEnabled = false,
         captureSource = captureSource,
-        sourceOrder = sourceOrder,
         onClick = onClick,
     )
 }

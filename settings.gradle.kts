@@ -25,8 +25,8 @@ dependencyResolutionManagement {
             content {
                 includeGroupByRegex("com\\.github\\.HaoZai000.*")
                 includeGroupByRegex("com\\.github\\.topjohnwu.*")   // 新增：libsu
-    }
-}
+            }
+        }
     }
 }
 

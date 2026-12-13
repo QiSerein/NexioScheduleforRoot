@@ -45,9 +45,23 @@ import com.haooz.chedule.data.appearance.ThemeMode
 import com.haooz.chedule.data.holiday.TeachingWeekReorganizationRule
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.UpdateController
+import com.haooz.chedule.data.repo.ScheduleWeekContent
 import com.haooz.chedule.data.util.todayLocalDate
 import com.haooz.chedule.ui.activities.classschedule.ScheduleGridGeometry
 import com.haooz.chedule.ui.activities.classschedule.ScheduleViewMode
+import com.haooz.chedule.ui.activities.classschedule.TimelineDragProbe
+import com.haooz.chedule.ui.activities.classschedule.CourseCardInnerInset
+import com.haooz.chedule.ui.activities.classschedule.DropMaskBox
+import com.haooz.chedule.ui.activities.classschedule.customTimeVerticalSpanDp
+import com.haooz.chedule.ui.activities.classschedule.MinuteDragTarget
+import com.haooz.chedule.ui.activities.classschedule.minuteAtSectionFraction
+import com.haooz.chedule.ui.activities.classschedule.minuteText
+import com.haooz.chedule.ui.activities.classschedule.sectionAtMinute
+import com.haooz.chedule.ui.activities.classschedule.sectionEndMinute
+import com.haooz.chedule.ui.activities.classschedule.sectionFractionAtMinute
+import com.haooz.chedule.ui.activities.classschedule.sectionForDropMinute
+import com.haooz.chedule.ui.activities.classschedule.sectionStartMinute
+import com.haooz.chedule.ui.activities.classschedule.snapToFiveMinutes
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
 import com.haooz.chedule.ui.components.PageSwitchState
 import com.haooz.chedule.ui.components.SharedFileIntent
@@ -120,6 +134,15 @@ internal object TabletTabTransitionSpec {
     const val DURATION_MS = 270
 }
 
+/** 列星期 → 数据（星期, 周次）：几何非当前页（翻周未落定）就退回列星期，否则信任映射（同周调休的映射周就是浏览周）。 */
+internal fun resolveColumnDataPosition(
+    columnDay: Int,
+    mapped: Pair<Int, Int>?,
+    pageWeek: Int,
+    viewingWeek: Int,
+): Pair<Int, Int> =
+    if (mapped != null && pageWeek == viewingWeek) mapped else columnDay to viewingWeek
+
 @Stable
 class CourseScheduleAppState {
 
@@ -148,6 +171,8 @@ class CourseScheduleAppState {
     lateinit var overlayGlassBackdrop: GlassBackdrop
     /** 整屏采样层：顶栏 + 页内容 + 底栏的合成画面，供需要采到顶栏的弹窗（添加课程）使用。 */
     lateinit var fullScreenBackdrop: LayerBackdrop
+    /** 课程展开浮层自己的录制层（整屏压暗 + 大卡） */
+    lateinit var expandOverlayBackdrop: LayerBackdrop
     lateinit var windowInfo: WindowInfo
     lateinit var densityProvider: Density
     lateinit var morphLayerLayoutDirection: LayoutDirection
@@ -197,6 +222,8 @@ class CourseScheduleAppState {
     var isShiftMode: Boolean = false
     var totalWeeks: Int = 0
     var currentWeek: Int = 0
+    /** 学期内实际有课程或日程的周次；顶栏据此显示「第N周 / 放假中」。 */
+    var weeksWithContent: Set<Int> = emptySet()
     var classStartTime: String = ""
     var morningSections: Int = 0
     var afternoonSections: Int = 0
@@ -295,6 +322,8 @@ class CourseScheduleAppState {
     var settingsMorphStarted by mutableStateOf(false)
     /** 形变期间藏掉底栏设置圆钮，背景快照里才不会留下它。 */
     var settingsButtonHidden by mutableStateOf(false)
+    /** 拍卡片快照期间冻结设置圆钮按压态，让快照拍静止按钮（图标大小与末帧真实按钮一致）。 */
+    var settingsPressFrozen by mutableStateOf(false)
     /** 设置圆钮的卡片快照（从整屏录制里裁出圆钮那一块）。 */
     var settingsCardSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
     /** 形变期间的整屏背景快照：独立缩放 + 模糊，复刻详情页那套。 */
@@ -323,6 +352,18 @@ class CourseScheduleAppState {
 
     // 拖拽落点检测用网格几何
     var gridGeometry by mutableStateOf<ScheduleGridGeometry?>(null)
+
+    // 时间轴拖拽的几何登记处：时间轴没有节次点阵，落点按分钟算。
+    // 普通字段，由时间轴页每列在放置时写入坐标对象。
+    val timelineDragProbe = TimelineDragProbe()
+
+    // 时间轴落点：拖拽中每跨 5 分钟才变一次，只有浮层时间胶囊与收尾读它
+    var minuteDragTarget by mutableStateOf<MinuteDragTarget?>(null)
+        private set
+
+    /** 浮层时间胶囊要显示的分钟；-1 = 不显示 */
+    var minuteDragMinute by mutableIntStateOf(-1)
+        private set
 
     // (dayOfWeek, startSection)，null=无有效落点
     //
@@ -743,7 +784,8 @@ class CourseScheduleAppState {
             return if (target >= 1 && target != live) target else live
         }
 
-    val viewingIsHoliday get() = viewModel.isWeekHoliday(currentViewingWeek)
+    val viewingIsHoliday get() =
+        ScheduleWeekContent.isHoliday(currentViewingWeek, totalWeeks, weeksWithContent)
 
     // 主界面切页不做圆角裁切：各 tab 页都方角铺满。
     // 平板（rail）走自己的缩放 / 模糊淡入淡出转场（见 TabletTabTransitionSpec），
@@ -865,6 +907,7 @@ class CourseScheduleAppState {
         draggedCardCourse = null
         dragMotion.reset()
         setPendingDropTarget(null)
+        setMinuteDragTarget(null)
         isSnapping = false
         isPasteFlight = false
         // 重置入场初值，避免下次首帧残留 1.0 造成抖动
@@ -993,22 +1036,15 @@ class CourseScheduleAppState {
         return Offset(centerX, cardCenterY)
     }
 
-    /**
-     * 列星期 → 数据（星期, 周次）：调课日列渲染的是 followWeekday/followWeek 的课，
-     * 落点写库、冲突检测都要走这个映射，几何仍用列星期。
-     *
-     * 认映射要过两关：几何得是当前页的（[ScheduleGridGeometry.pageWeek] == 浏览周），
-     * 且映射周次 ≠ 浏览周（那才是调休日列）。跨周调课翻页后上层可能还拿着上一页的几何，
-     * 少了第一条判据就会把课写进上一页那一周。
-     */
+    /** 列星期 → 数据（星期, 周次）：调休列渲染 follow 的课，写库与冲突检测都走它；几何仍用列星期。 */
     fun dataPositionForColumn(columnDay: Int): Pair<Int, Int> {
         val geom = gridGeometry
-        val mapped = geom?.columnDataPosition?.get(columnDay)
-        if (mapped != null &&
-            geom.pageWeek == currentViewingWeek &&
-            mapped.second != currentViewingWeek
-        ) return mapped
-        return columnDay to currentViewingWeek
+        return resolveColumnDataPosition(
+            columnDay = columnDay,
+            mapped = geom?.columnDataPosition?.get(columnDay),
+            pageWeek = geom?.pageWeek ?: -1,
+            viewingWeek = currentViewingWeek,
+        )
     }
 
     /** 数据（星期, 周次）→ 列星期：几何反查（粘贴飞行起点、交换飞行原点），找不到退回数据星期 */
@@ -1342,6 +1378,18 @@ class CourseScheduleAppState {
     fun refreshPendingDropTarget() {
         val course = draggedCardCourse ?: return
         if (!floatingCardVisible) return
+        // 时间轴没有节次点阵：落点按分钟算，5 分钟一档
+        if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+            refreshTimelineDropTarget(course)
+            return
+        }
+        // 周视图里的自定义时间课不落格子：按卡片顶边在网格里的位置折算分钟，照样 5 分钟一档
+        if (course.hasValidCustomTime()) {
+            setPendingDropTarget(null)
+            refreshWeekMinuteTarget(course)
+            return
+        }
+        setMinuteDragTarget(null)
         val geom = gridGeometry ?: return
         val sectionH = geom.sectionHeightPx
         if (sectionH <= 0f) return
@@ -1365,6 +1413,415 @@ class CourseScheduleAppState {
         )
     }
 
+    /** 时间轴落点：卡片顶边对到哪一列的哪一分钟；lane 按物理页登记，只改档位才写 state。 */
+    private fun refreshTimelineDropTarget(course: Course) {
+        // 手指在左右 32dp 翻周热区时让给翻周，不产出落点（否则贴边既翻周又落到最近列）。
+        if (edgeAutoPageDirection != 0) {
+            setMinuteDragTarget(null)
+            return
+        }
+        val duration = course.visualDurationMinutes()
+        val centerX = draggedCardPosition.x + floatingOffsetX.floatValue
+        // 卡片中心是锚点，落点按顶边算：顶边对应课程的开始时刻
+        val cardTopY = draggedCardPosition.y + floatingOffsetY.floatValue - draggedCardSize.y / 2f
+        val target = timelineDragProbe.resolve(
+            page = weekPageState.currentPage,
+            centerX = centerX,
+            cardTopY = cardTopY,
+            durationMinutes = duration,
+        )
+        // 节次课没有「任意分钟」这种落法：落点收进所在那一节的开始时刻，胶囊也就显示真实落点
+        val aligned = if (target != null && !course.hasValidCustomTime()) {
+            val sectionStart = sectionStartMinute(
+                configuredSectionTimes,
+                sectionForDropMinute(configuredSectionTimes, target.startMinute),
+            )
+            if (sectionStart != null) target.copy(startMinute = sectionStart) else target
+        } else {
+            target
+        }
+        setMinuteDragTarget(aligned)
+    }
+
+    /**
+     * 周视图落点（自定义时间课）：只看卡片**顶边**落在网格的哪里，折算成分钟再按 5 分钟吸附。
+     *
+     * 自定义时间课在周视图里也是按墙钟画的（节内线性），所以反过来读 y 就能还原开始时刻；
+     * 节次格只是背景，不参与落点。
+     */
+    private fun refreshWeekMinuteTarget(course: Course) {
+        val geom = gridGeometry
+        val duration = course.customDurationMinutes()
+        if (geom == null || duration == null || duration <= 0) {
+            setMinuteDragTarget(null)
+            return
+        }
+        val centerX = draggedCardPosition.x + floatingOffsetX.floatValue
+        // 浮层按卡面尺寸画（不留缝），卡面比排版框内缩 2dp：还原成排版顶边再读网格位置
+        val cardTopY = draggedCardPosition.y + floatingOffsetY.floatValue -
+            draggedCardSize.y / 2f - with(densityProvider) { CourseCardInnerInset.toPx() }
+        // 列判定与格子落点同口径：休课日列渲染为空，落进去等于课消失，直接不给落点
+        val columnDay = geom.dayBounds.entries
+            .firstOrNull { (columnDay, b) ->
+                columnDay !in geom.blockedColumns &&
+                    b.size >= 3 && centerX >= b[0] && centerX <= b[1]
+            }?.key
+        val minute = if (columnDay == null) {
+            null
+        } else {
+            gridMinuteAt(geom, columnDay, cardTopY)
+        }
+        if (columnDay == null || minute == null) {
+            setMinuteDragTarget(null)
+            return
+        }
+        val (dataDay, dataWeek) = dataPositionForColumn(columnDay)
+        setMinuteDragTarget(
+            MinuteDragTarget(
+                columnDay = columnDay,
+                dayOfWeek = dataDay,
+                week = dataWeek,
+                startMinute = snapToFiveMinutes(minute)
+                    .coerceIn(0, (24 * 60 - duration).coerceAtLeast(0)),
+            )
+        )
+    }
+
+    /** 网格纵坐标 → 分钟：节内线性，空隙归后一节首（与 [sectionAtMinute] 同口径），晚于末节贴末节末。 */
+    private fun gridMinuteAt(geom: ScheduleGridGeometry, columnDay: Int, rootY: Float): Int? {
+        val bounds = geom.dayBounds[columnDay] ?: return null
+        if (bounds.size < 3 || geom.sectionHeightPx <= 0f) return null
+        val localY = rootY - bounds[2]
+        // 顶边跑到网格上方（拖到表头/导航栏）：不给落点，松手吸回原位
+        if (localY < 0f) return null
+        val divider = dividerPxFor(geom)
+        var fallback: Int? = null
+        for (section in 1..totalSections) {
+            val start = sectionStartMinute(configuredSectionTimes, section) ?: continue
+            val end = sectionEndMinute(configuredSectionTimes, section) ?: continue
+            val top = sectionTopPx(geom, section, divider)
+            if (localY <= top + geom.sectionHeightPx) {
+                val fraction = ((localY - top) / geom.sectionHeightPx).coerceIn(0f, 1f)
+                return minuteAtSectionFraction(start, end, fraction)
+            }
+            fallback = end
+        }
+        return fallback
+    }
+
+    /** 分钟 → 网格内纵向位置：与卡片绘制同一口径（节内线性，超出末节贴到底）。 */
+    private fun gridYForMinute(geom: ScheduleGridGeometry, minute: Int): Float {
+        val divider = dividerPxFor(geom)
+        var fallback = 0f
+        for (section in 1..totalSections) {
+            val start = sectionStartMinute(configuredSectionTimes, section) ?: continue
+            val end = sectionEndMinute(configuredSectionTimes, section) ?: continue
+            val top = sectionTopPx(geom, section, divider)
+            if (minute <= end) {
+                return top + geom.sectionHeightPx * sectionFractionAtMinute(start, end, minute)
+            }
+            fallback = top + geom.sectionHeightPx
+        }
+        return fallback
+    }
+
+    /** 周视图松手（自定义时间课）：按 5 分钟档写起止，时长照旧，再吸到网格里的真实位置。 */
+    fun commitWeekMinuteDrop(source: Course, week: Int) {
+        // 翻周未落定时几何还是上一页的列：写进去会「旧列 + 新周」，宁可吸回原位。
+        val staleGeometryWeek = gridGeometry?.pageWeek
+        if (staleGeometryWeek != null && staleGeometryWeek != currentViewingWeek) {
+            setMinuteDragTarget(null)
+            snapFloatingCardToOrigin()
+            return
+        }
+        val target = minuteDragTarget
+        val duration = source.customDurationMinutes()
+        if (target == null || duration == null || duration <= 0) {
+            snapFloatingCardToOrigin()
+            setMinuteDragTarget(null)
+            return
+        }
+        applyCustomMinuteDrop(source, week, target, duration)
+        snapFloatingCardToGridMinute(target)
+        setMinuteDragTarget(null)
+        flashSourceResidue(source, week)
+    }
+
+    /** 周视图吸附：目标分钟在网格里的位置 + 卡片实测高度定中心。 */
+    private fun snapFloatingCardToGridMinute(target: MinuteDragTarget) {
+        val geom = gridGeometry
+        val bounds = geom?.dayBounds?.get(target.columnDay)
+        if (geom != null && bounds != null && bounds.size >= 3) {
+            // 排版顶边 → 卡面顶边 → 中心：不扣内缩会整体高出 2dp
+            val inset = with(densityProvider) { CourseCardInnerInset.toPx() }
+            val center = Offset(
+                (bounds[0] + bounds[1]) / 2f,
+                bounds[2] + gridYForMinute(geom, target.startMinute) + inset +
+                    draggedCardSize.y / 2f,
+            )
+            snapFloatingCardTo(
+                targetOffsetX = center.x - draggedCardPosition.x,
+                targetOffsetY = center.y - draggedCardPosition.y,
+                rippleCenter = center,
+            )
+        } else {
+            dismissFloatingCard()
+        }
+    }
+
+    /**
+     * 分钟级落点的遮罩框（root px，卡面尺寸）。
+     *
+     * 时间轴整列、周视图里的自定义时间课都没有「格子」可高亮，落点只能自己画一块。
+     * 纵向几何直接复用 [customTimeVerticalSpanDp] —— 和卡片同一份算法，
+     * 卡片多高遮罩就多高；宽度取整列，扣掉卡片的 2dp 内缩。
+     */
+    fun minuteDropMaskBox(): DropMaskBox? {
+        val target = minuteDragTarget ?: return null
+        val course = draggedCardCourse ?: return null
+        val duration = course.customDurationMinutes() ?: course.visualDurationMinutes()
+        if (duration <= 0) return null
+        val density = densityProvider
+        val inset = with(density) { CourseCardInnerInset.toPx() }
+        if (scheduleViewMode == ScheduleViewMode.TIMELINE) {
+            val rect = timelineDragProbe.rectOf(weekPageState.currentPage, target, duration)
+                ?: return null
+            return rect.deflate(inset).toDropMaskBox()
+        }
+        val geom = gridGeometry ?: return null
+        val bounds = geom.dayBounds[target.columnDay] ?: return null
+        if (bounds.size < 3) return null
+        if (geom.contentBottomDp <= 0f) return null
+        val totalSections = configuredSectionTimes.keys.maxOrNull() ?: return null
+        val span = customTimeVerticalSpanDp(
+            startMinute = target.startMinute,
+            endMinute = target.startMinute + duration,
+            totalSections = totalSections,
+            sectionTimes = configuredSectionTimes,
+            sectionTopDp = geom.sectionTopDp,
+            cardHeightPerSection = with(density) { geom.sectionHeightPx.toDp().value },
+            columnBottomDp = geom.contentBottomDp,
+        ) ?: return null
+        val top = bounds[2] + with(density) { span.first.dp.toPx() } + inset
+        val height = (with(density) { span.second.dp.toPx() } - inset * 2f).coerceAtLeast(0f)
+        return DropMaskBox(
+            left = bounds[0] + inset,
+            top = top,
+            width = (bounds[1] - bounds[0] - inset * 2f).coerceAtLeast(0f),
+            height = height,
+        )
+    }
+
+    /**
+     * 分钟落点遮罩的起手框（root px）：长按瞬间原卡的位置。
+     * 遮罩首次出现时从这里滑到落点，和节次遮罩「从源格滑入」同一套动作。
+     */
+    fun minuteDropOriginBox(): DropMaskBox? {
+        if (!floatingCardVisible) return null
+        val size = draggedCardSize
+        if (size.x <= 0f || size.y <= 0f) return null
+        val center = draggedCardPosition
+        return DropMaskBox(
+            left = center.x - size.x / 2f,
+            top = center.y - size.y / 2f,
+            width = size.x,
+            height = size.y,
+        )
+    }
+
+    private fun Rect.toDropMaskBox(): DropMaskBox =
+        DropMaskBox(left = left, top = top, width = width, height = height)
+
+    /** 卡片在时间轴上占多少分钟：自定义时间按时长，节次课按节次表；都取不到就按一节课。 */
+    private fun Course.visualDurationMinutes(): Int {
+        customDurationMinutes()?.let { if (it > 0) return it }
+        val start = sectionStartMinute(configuredSectionTimes, startSection)
+        val end = sectionEndMinute(configuredSectionTimes, endSection)
+        if (start != null && end != null) {
+            val span = if (end > start) end - start else end + 24 * 60 - start
+            if (span > 0) return span
+        }
+        return 45
+    }
+
+    internal fun setMinuteDragTarget(target: MinuteDragTarget?) {
+        if (minuteDragTarget == target) return
+        minuteDragTarget = target
+        minuteDragMinute = target?.startMinute ?: -1
+    }
+
+    /** 拖到时间轴落点松手：吸附到目标分钟的卡片中心。 */
+    val snapFloatingCardToMinuteTarget: (MinuteDragTarget) -> Unit = { target ->
+        val center = timelineDragProbe.centerOf(
+            weekPageState.currentPage,
+            target,
+            draggedCardSize.y,
+        )
+        if (center != null) {
+            snapFloatingCardTo(
+                targetOffsetX = center.x - draggedCardPosition.x,
+                targetOffsetY = center.y - draggedCardPosition.y,
+                rippleCenter = center,
+            )
+        } else {
+            dismissFloatingCard()
+        }
+    }
+
+    /**
+     * 时间轴松手收尾：按吸附后的落点写库，再吸到目标位置。
+     *
+     * 所有本周课都能拖，只是落点口径不同：自定义时间课按分钟（5 分钟一档）改写起止；
+     * 节次课落进所在的那一节，整节挪。类型不换算，时长不拉伸。
+     */
+    fun commitTimelineDragDrop(source: Course?, week: Int) {
+        val target = minuteDragTarget
+        if (source == null) {
+            dismissFloatingCard()
+            setMinuteDragTarget(null)
+            return
+        }
+        if (target == null) {
+            // 探针没就绪（例如刚进页面就拖）：吸回原位，别凭空消失
+            snapFloatingCardToOrigin()
+            setMinuteDragTarget(null)
+            return
+        }
+        // 只换位置不换类型：自定义时间课按 5 分钟落，节次课落进所在的那一节（整节挪）
+        val customDuration = source.customDurationMinutes()
+        if (customDuration != null && customDuration > 0) {
+            commitCustomTimeDrop(source, week, target, customDuration)
+        } else {
+            commitSectionDrop(source, week, target)
+        }
+        setMinuteDragTarget(null)
+        // 时间轴不判翻周是否落定：lane 按物理页登记，动画中松手写的是正在进入的那一页。
+        flashSourceResidue(source, week)
+    }
+
+    private fun commitCustomTimeDrop(
+        source: Course,
+        week: Int,
+        target: MinuteDragTarget,
+        duration: Int,
+    ) {
+        applyCustomMinuteDrop(source, week, target, duration)
+        snapFloatingCardToMinuteTarget(target)
+    }
+
+    /**
+     * 自定义时间课写库（时间轴与周视图共用）：开始时刻取目标分钟，时长原样搬过去。
+     * 只写该周，多周课按周拆。
+     */
+    private fun applyCustomMinuteDrop(
+        source: Course,
+        week: Int,
+        target: MinuteDragTarget,
+        duration: Int,
+    ) {
+        val startText = minuteText(target.startMinute)
+        val endText = minuteText((target.startMinute + duration) % (24 * 60))
+        val sameSlot = source.dayOfWeek == target.dayOfWeek &&
+            target.week == week &&
+            source.customStartTime == startText &&
+            source.customEndTime == endText
+        if (sameSlot) return
+        viewModel.moveCustomTimeCourseForWeek(
+            source.id,
+            week,
+            target.dayOfWeek,
+            startText,
+            endText,
+            target.week,
+        )
+        // 单周调课可能拆出新 id：按落点重收并隐藏，吸附期间不双影
+        hideCoursesAtMinuteTarget(target, startText, endText, source.startSection, source.endSection)
+    }
+
+    private fun commitSectionDrop(source: Course, week: Int, target: MinuteDragTarget) {
+        val totalSections = configuredSectionTimes.keys.maxOrNull() ?: 0
+        if (totalSections <= 0) {
+            snapFloatingCardToOrigin()
+            return
+        }
+        val span = (source.endSection - source.startSection).coerceAtLeast(0)
+        // 连排作息里节末也是下一节开头：先认等于某节开始，免得被闭区间判给上一节。
+        val startSection = sectionForDropMinute(configuredSectionTimes, target.startMinute)
+            .coerceIn(1, (totalSections - span).coerceAtLeast(1))
+        val endSection = startSection + span
+        val sameSlot = source.dayOfWeek == target.dayOfWeek &&
+            target.week == week &&
+            source.startSection == startSection &&
+            source.endSection == endSection
+        if (!sameSlot) {
+            viewModel.moveCourseForWeek(
+                source.id,
+                week,
+                target.dayOfWeek,
+                startSection,
+                endSection,
+                target.week,
+            )
+            draggingCourseSlots = viewModel.getCoursesAtSlot(
+                target.week,
+                target.dayOfWeek,
+                startSection,
+                endSection,
+            ).filter { it.isActiveInWeek(target.week) }
+                .map { it.id to target.week }
+                .toSet()
+        }
+        // 吸附到这一节真正的开始时刻，和库里落点一致
+        val snappedMinute = sectionStartMinute(configuredSectionTimes, startSection)
+        snapFloatingCardToMinuteTarget(
+            if (snappedMinute != null) target.copy(startMinute = snappedMinute) else target
+        )
+    }
+
+    /** 调课/保留两节/粘贴后，原位置露出的非本周课程淡入放大 */
+    fun flashAnimateIn(ids: Set<String>) {
+        if (ids.isEmpty()) return
+        animateInCourseIds = ids
+        coroutineScope.launch {
+            delay(350.milliseconds)
+            // 只清自己那一批：连续落点别被前一次的收尾清掉
+            if (animateInCourseIds == ids) animateInCourseIds = emptySet()
+        }
+    }
+
+    /** 落点收尾：源槽位按数据坐标取，把被本次课遮住的别周课淡入放大一次（三条落点路径共用）。 */
+    internal fun flashSourceResidue(source: Course, week: Int) {
+        val customTime = source.hasValidCustomTime()
+        val residue = viewModel.getCoursesAtSlot(
+            week = week,
+            dayOfWeek = source.dayOfWeek,
+            startSection = source.startSection,
+            endSection = source.endSection,
+            startTime = source.customStartTime.takeIf { customTime },
+            endTime = source.customEndTime.takeIf { customTime },
+        ).filter { it.id != source.id && !it.isActiveInWeek(week) }
+        if (residue.isNotEmpty()) flashAnimateIn(residue.map { it.id }.toSet())
+    }
+
+    private fun hideCoursesAtMinuteTarget(
+        target: MinuteDragTarget,
+        startText: String,
+        endText: String,
+        startSection: Int,
+        endSection: Int,
+    ) {
+        draggingCourseSlots = viewModel.getCoursesAtSlot(
+            target.week,
+            target.dayOfWeek,
+            startSection,
+            endSection,
+            startTime = startText,
+            endTime = endText,
+        ).filter { it.isActiveInWeek(target.week) }
+            .map { it.id to target.week }
+            .toSet()
+    }
+
     /**
      * 设置页 morph：卡片 → 全屏的展开流程。
      *
@@ -1376,6 +1833,8 @@ class CourseScheduleAppState {
         val rect = settingsButtonRect ?: return
         if (rect.width <= 0f || rect.height <= 0f || settingsMorphActive) return
         settingsMorphStarted = false
+        // 冻结设置圆钮按压态：快照拍静止按钮，图标大小与退出末帧的真实按钮一致。
+        settingsPressFrozen = true
         coroutineScope.launch {
             // 源钮还在屏上：整屏录制里包含它，只截它那一块当卡片快照
             prepareMainContentLayer()

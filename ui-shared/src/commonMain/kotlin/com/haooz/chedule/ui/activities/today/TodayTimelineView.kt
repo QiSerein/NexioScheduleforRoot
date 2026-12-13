@@ -30,11 +30,13 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.ui.activities.classschedule.AgendaTimelineCard
+import com.haooz.chedule.ui.activities.classschedule.addStartMinuteForTap
 import com.haooz.chedule.ui.activities.classschedule.CourseCard
 import com.haooz.chedule.ui.activities.classschedule.MIN_CARD_HEIGHT_DP
 import com.haooz.chedule.ui.activities.classschedule.MinuteHeight
@@ -49,7 +51,9 @@ import com.haooz.chedule.ui.activities.classschedule.parseHmMinutes
 import com.haooz.chedule.ui.activities.classschedule.rememberAppMinuteClock
 import com.haooz.chedule.ui.activities.classschedule.rememberTimelinePlacement
 import com.haooz.chedule.ui.components.SoftGlassSurface
+import com.haooz.chedule.ui.utils.CardLayerItem
 import com.haooz.chedule.ui.utils.CourseCardSource
+import com.haooz.chedule.ui.utils.cardLayerComparatorBy
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
@@ -58,9 +62,12 @@ import kotlin.math.roundToInt
 /** 今日页时间轴的刻度列宽：与课表页手机端一致，两页观感对齐。 */
 private val TodayTimelineAxisWidth = 36.dp
 
-/** 今日页空白点出的加号卡片：中心落在点下的那一分钟，高度按一节课算。 */
+/**
+ * 今日页空白点出的加号卡片：卡片以点击处为中心，起点吸附到整点与一刻钟
+ * （与课表页时间轴同一口径，见 [addStartMinuteForTap]），高度按一节课算。
+ */
 private data class TodayPendingAdd(
-    val centerMinute: Int,
+    val startMinute: Int,
     val durationMinutes: Int,
 )
 
@@ -357,12 +364,10 @@ internal fun TodayTimelineSection(
                             ) {
                                 return@detectTapGestures
                             }
+                            val duration = todaySectionMinutes(sectionTimesSnapshot, minute)
                             pendingAdd = TodayPendingAdd(
-                                centerMinute = minute,
-                                durationMinutes = todaySectionMinutes(
-                                    sectionTimesSnapshot,
-                                    minute,
-                                ),
+                                startMinute = addStartMinuteForTap(minute, duration),
+                                durationMinutes = duration,
                             )
                         }
                     }
@@ -377,7 +382,7 @@ internal fun TodayTimelineSection(
                 expandedSourceId = expandedSourceId,
             )
             pendingAdd?.let { add ->
-                val startMinute = (add.centerMinute - add.durationMinutes / 2)
+                val startMinute = add.startMinute
                     .coerceIn(windowStart, (windowEnd - add.durationMinutes).coerceAtLeast(windowStart))
                 val top = MinuteHeight * ((startMinute - windowStart).toFloat())
                 val heightDp = (MinuteHeight * add.durationMinutes.toFloat())
@@ -429,7 +434,8 @@ private fun todaySectionMinutes(
 /**
  * 时间轴卡片层：课程与日程同一层、同一条绘制序列。
  *
- * 绘制顺序只认开始时间（越早越晚画、越在上），同时间按 id；浮层 sourceLayerOrder 同规则。
+ * 顺序走全应用唯一的 [cardLayerComparatorBy]（开始越早越在上、同开始短卡在上、再按 id），
+ * 浮层 sourceLayerOrder 同规则。
  */
 private data class TodayLayerEntry(
     val startMinute: Int,
@@ -458,7 +464,17 @@ private fun TodayTimelineCardLayer(
             agendaSlots.forEach {
                 add(TodayLayerEntry(it.startMinute, it.endMinute, it.item.id, agenda = it))
             }
-        }.sortedWith(compareByDescending<TodayLayerEntry> { it.startMinute }.thenBy { it.id })
+        }.sortedWith(
+            cardLayerComparatorBy { entry ->
+                // 今日页只画当天的课，没有「非本周」淡显，一律按本周参与排序
+                CardLayerItem(
+                    id = entry.id,
+                    startMinute = entry.startMinute,
+                    endMinute = entry.endMinute,
+                    isActive = true,
+                )
+            }
+        )
     }
     BoxWithConstraints(modifier = Modifier.fillMaxWidth().fillMaxHeight()) {
         entries.forEachIndexed { order, entry ->
@@ -471,13 +487,13 @@ private fun TodayTimelineCardLayer(
             val cardModifier = Modifier
                 .width(laneWidth)
                 .offset(x = laneWidth * lane.toFloat(), y = top)
+                .zIndex(order.toFloat())
             val course = entry.course
             val agenda = entry.agenda
             if (course != null) {
                 TodayTimelineCard(
                     slot = course,
                     style = style,
-                    captureOrder = order,
                     onClick = { anchor -> onCourseClick(course.course, anchor) },
                     modifier = cardModifier
                         .alpha(if (course.course.id == expandedSourceId) 0f else 1f),
@@ -503,7 +519,6 @@ private fun TodayTimelineCardLayer(
                     showLocation = style.showClassroom,
                     showNote = style.showTeacher,
                     captureSource = CourseCardSource.Today,
-                    sourceOrder = order,
                     onClick = { anchor -> onAgendaExpand(agenda.item, anchor) },
                     modifier = cardModifier
                         .alpha(if (agenda.item.id == expandedSourceId) 0f else 1f),
@@ -521,7 +536,6 @@ private fun TodayTimelineCardLayer(
 private fun TodayTimelineCard(
     slot: TodayTimelineSlot,
     style: TodayTimelineStyle,
-    captureOrder: Int,
     onClick: (Rect) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -551,9 +565,7 @@ private fun TodayTimelineCard(
         showClassroom = style.showClassroom,
         showTeacher = style.showTeacher,
         isDark = style.isDark,
-        dragEnabled = false,
         captureSource = CourseCardSource.Today,
-        sourceOrder = captureOrder,
         modifier = modifier,
         onClick = onClick,
     )

@@ -110,6 +110,10 @@ import com.haooz.chedule.ui.utils.CourseCardCaptureRegistry
 import com.haooz.chedule.ui.utils.CourseCardShot
 import com.haooz.chedule.ui.utils.CourseCardSource
 import com.haooz.chedule.ui.utils.captureCourseCards
+import com.haooz.chedule.ui.utils.cardLayerComparatorBy
+import com.haooz.chedule.ui.utils.cardLayerDisplayComparatorBy
+import com.haooz.chedule.ui.utils.cardLayerItem
+import com.haooz.chedule.ui.utils.cardLayerOrder
 import com.haooz.chedule.ui.utils.courseCardCapture
 import com.haooz.chedule.ui.utils.rememberCourseCardCapture
 import com.haooz.chedule.ui.utils.rememberCourseCardCaptures
@@ -126,6 +130,7 @@ import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.window.isTabletWidth
 import com.haooz.softglass.backdrop.GlassBackdrop
+import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberCombinedBackdrop
 import com.haooz.softglass.backdrop.backdrops.rememberLayerBackdrop
@@ -216,16 +221,6 @@ internal fun buildExpandCardChain(
     CourseTimeResolver.minuteRange(target, sectionTimes)
         ?: return ExpandCardChain(listOf(target), listOf(target.id))
 
-    fun startOf(course: Course) =
-        CourseTimeResolver.minuteRange(course, sectionTimes)?.first ?: 0
-
-    // 这一摞里的卡：**连非本周的一起收**。
-    //
-    // 源界面上它们本来就画着（淡显），层序里也排在本周卡之下；浮层若只收本周的，
-    // 点开就会凭空少几张 —— 浮层还原的遮挡关系必须与用户看见的那一摞同源。
-    // 是否"该看见"由调用方决定：关掉「显示非本周课程」时，传进来的集合里本就没有它们。
-    //
-    // 时间解析不出来的仍要剔掉，免得退化成节次区间把不相邻的课连起来。
     val candidates = buildList {
         courses.forEach { course ->
             if (course.id != target.id &&
@@ -257,15 +252,15 @@ internal fun buildExpandCardChain(
         }
     }
 
-    val rest = group.sortedWith(compareBy({ startOf(it) }, { it.id }))
+    // 层序项必须按「这条到底是课还是日程」来取：日程在源界面一律算本周，
+    // 拿 toExpandCourse 出来的 Course 去问 isActiveInWeek 会把它当成别周的课压到最底下。
+    val agendaById = agenda.associateBy { it.id }
+    fun Course.layerItem() = agendaById[id]?.cardLayerItem() ?: cardLayerItem(week, sectionTimes)
+
+    // 除点中那张外一律按叠压序排（与本叠在源界面的压法一致），点中的那张永远在首位当形变起点。
+    val rest = group.sortedWith(cardLayerComparatorBy { it.layerItem() })
     val all = listOf(target) + rest
-    // 源界面层序（从底到顶）：非本周 → 本周，组内开始越早越靠上，同时间按 id
-    val order = all.sortedWith(
-        compareBy<Course> { if (it.isActiveInWeek(week)) 1 else 0 }
-            .thenByDescending { startOf(it) }
-            .thenBy { it.id }
-    ).map { it.id }
-    return ExpandCardChain(all, order)
+    return ExpandCardChain(all, cardLayerOrder(all.map { it.layerItem() }))
 }
 
 // ── 时长与常量 ───────────────────────────────────────────────────────
@@ -363,6 +358,8 @@ internal fun CourseExpandOverlay(
     isDark: Boolean = false,
     /** 按钮采样用的页面层 */
     addButtonBackdrop: GlassBackdrop,
+    /** 浮层自己这层的录制层（压暗 + 大卡） */
+    recordBackdrop: LayerBackdrop? = null,
     /** 节次号 -> "HH:mm-HH:mm" */
     sectionTimes: Map<Int, String> = emptyMap(),
 ) {
@@ -593,7 +590,7 @@ internal fun CourseExpandOverlay(
 
     val dimColor = if (isDark) Color(0xFF2C2C2C) else Color.Black
     // 按钮放在录制层外，避免玻璃自采样
-    val overlayRecordLayer = rememberLayerBackdrop()
+    val overlayRecordLayer = recordBackdrop ?: rememberLayerBackdrop()
     val actionButtonBackdrop = rememberCombinedBackdrop(addButtonBackdrop, overlayRecordLayer)
     val listScroll = rememberScrollState()
     // 滚动状态须由浮层持有，底板卸载不丢
@@ -789,12 +786,9 @@ private fun CourseListStage(
     val layerIndex = remember(request.sourceLayerOrder) {
         request.sourceLayerOrder.withIndex().associate { (index, id) -> id to index }
     }
-    val courses = remember(request.courses, request.viewingWeek, sectionTimes, layerIndex) {
+    val courses = remember(request.courses, request.sourceLayerOrder) {
         request.courses.sortedWith(
-            compareBy<Course> { if (it.isActiveInWeek(request.viewingWeek)) 0 else 1 }
-                .thenBy { CourseTimeResolver.startMinutes(it, sectionTimes) ?: (it.startSection * 60) }
-                .thenByDescending { layerIndex[it.id] ?: Int.MIN_VALUE }
-                .thenBy { it.id }
+            cardLayerDisplayComparatorBy(request.sourceLayerOrder) { it.id }
         )
     }
     // 列表段的冲突描边按「学期内任一周有交集」算，与并排段（只认本周）不同口径：
@@ -1432,9 +1426,7 @@ private fun buildOverlapEntries(
     }
     if (entries.size != conflicting.size) return emptyList()
     return entries.sortedWith(
-        compareBy<OverlapEntry> { it.startMinute }
-            .thenByDescending { it.layer }
-            .thenBy { it.course.id }
+        cardLayerDisplayComparatorBy(layerOrder) { it.course.id }
     )
 }
 
@@ -1762,7 +1754,6 @@ private fun OverlapCourseCard(
     val capture = rememberCourseCardCapture(
         courseId = entry.course.id,
         source = CourseCardSource.ExpandStage,
-        drawOrder = index,
         registry = captureRegistry,
     )
 

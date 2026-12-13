@@ -130,7 +130,6 @@ import com.haooz.chedule.ui.activities.ScheduleDataManageMode
 import com.haooz.chedule.ui.activities.TimeConfigCardBounds
 import com.haooz.chedule.ui.activities.UpdateChangelogMorphLayer
 import com.haooz.chedule.ui.activities.UpdateChangelogOrigin
-import com.haooz.chedule.ui.activities.UpdateHeroChromeState
 import com.haooz.chedule.ui.activities.UpdatePreferencesScreen
 import com.haooz.chedule.ui.activities.UpdateSettingsScreen
 import com.haooz.chedule.ui.activities.WebDavBottomActionState
@@ -211,10 +210,12 @@ import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
+import com.haooz.nexioui.motion.resumeTween
+import com.haooz.nexioui.motion.resumeTweenBack
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.overlaydialog.overlayDialogBackdrop
@@ -238,6 +239,12 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
 import kotlin.time.Duration.Companion.milliseconds
+// 背景缩放 1 → SHRINK 的归一化进度：续接时用它算「已经走了多少」。
+private fun backdropOpenProgress(value: Float): Float =
+    ((1f - value) / (1f - MORPH_BACKGROUND_SHRINK)).coerceIn(0f, 1f)
+
+private fun backdropCloseProgress(value: Float): Float =
+    ((value - MORPH_BACKGROUND_SHRINK) / (1f - MORPH_BACKGROUND_SHRINK)).coerceIn(0f, 1f)
 
 /**
  * 路由宿主的跨平台部分：路由跳转、状态接线与 Updater 订阅，平台能力全部参数注入。
@@ -832,8 +839,6 @@ fun UpdateSettingsRoute(
 ) {
     // 页面级模糊由脚手架挂在整页根节点（可覆盖折叠标题），此处仅持有进度源
     val pageBlur = remember { Animatable(0f) }
-    // 翻开更新日志时，顶栏（返回 / 更多）要把点击让给卡片：状态由页面写、脚手架读
-    val heroChrome = remember { UpdateHeroChromeState() }
     // 更新日志页：由同一张卡在翻转中长成的整页，全程在本路由内完成，不 navigate、不换页。
     var changelogOrigin by remember { mutableStateOf<UpdateChangelogOrigin?>(null) }
     var changelogOpen by remember { mutableStateOf(false) }
@@ -878,13 +883,13 @@ fun UpdateSettingsRoute(
                 launch {
                     changelogFlip.animateTo(
                         1f,
-                        tween(600, easing = OobeQuartOutEasing),
+                        resumeTween(changelogFlip.value, 600, OobeQuartOutEasing),
                     )
                 }
                 launch {
                     val result = changelogGrow.animateTo(
                         1f,
-                        tween(720, easing = OobeQuartOutEasing),
+                        resumeTween(changelogGrow.value, 720, OobeQuartOutEasing),
                     )
                     if (result.endReason == AnimationEndReason.Finished) changelogSettled = true
                 }
@@ -892,13 +897,17 @@ fun UpdateSettingsRoute(
                 launch {
                     changelogBackdropScale.animateTo(
                         MORPH_BACKGROUND_SHRINK,
-                        tween(600, easing = OobeQuartOutEasing),
+                        resumeTween(
+                            backdropOpenProgress(changelogBackdropScale.value),
+                            600,
+                            OobeQuartOutEasing,
+                        ),
                     )
                 }
                 launch {
                     changelogBackdropBlur.animateTo(
                         12f,
-                        tween(600, easing = OobeQuartOutEasing),
+                        resumeTween(changelogBackdropBlur.value / 12f, 600, OobeQuartOutEasing),
                     )
                 }
             }
@@ -909,25 +918,29 @@ fun UpdateSettingsRoute(
                 launch {
                     changelogFlip.animateTo(
                         0f,
-                        tween(460, easing = OobeCubicOutEasing),
+                        resumeTweenBack(changelogFlip.value, 460, OobeCubicOutEasing),
                     )
                 }
                 launch {
                     changelogGrow.animateTo(
                         0f,
-                        tween(540, easing = OobeCubicOutEasing),
+                        resumeTweenBack(changelogGrow.value, 540, OobeCubicOutEasing),
                     )
                 }
                 launch {
                     changelogBackdropScale.animateTo(
                         1f,
-                        tween(460, easing = OobeCubicOutEasing),
+                        resumeTween(
+                            backdropCloseProgress(changelogBackdropScale.value),
+                            460,
+                            OobeCubicOutEasing,
+                        ),
                     )
                 }
                 launch {
                     changelogBackdropBlur.animateTo(
                         0f,
-                        tween(460, easing = OobeCubicOutEasing),
+                        resumeTween(1f - changelogBackdropBlur.value / 12f, 460, OobeCubicOutEasing),
                     )
                 }
             }
@@ -969,19 +982,34 @@ fun UpdateSettingsRoute(
             // 手势中途取消：续播回全开状态
             routeScope.launch {
                 coroutineScope {
-                    launch { changelogFlip.animateTo(1f, tween(460, easing = OobeCubicOutEasing)) }
+                    // 取消：接着进场那条曲线跑完剩下的行程，不再借用收起的时长。
                     launch {
-                        val result = changelogGrow.animateTo(1f, tween(540, easing = OobeCubicOutEasing))
+                        changelogFlip.animateTo(
+                            1f, resumeTween(changelogFlip.value, 600, OobeQuartOutEasing)
+                        )
+                    }
+                    launch {
+                        val result = changelogGrow.animateTo(
+                            1f, resumeTween(changelogGrow.value, 720, OobeQuartOutEasing)
+                        )
                         if (result.endReason == AnimationEndReason.Finished) changelogSettled = true
                     }
                     launch {
                         changelogBackdropScale.animateTo(
-                            MORPH_BACKGROUND_SHRINK, tween(460, easing = OobeCubicOutEasing)
+                            MORPH_BACKGROUND_SHRINK,
+                            resumeTween(
+                                backdropOpenProgress(changelogBackdropScale.value),
+                                600,
+                                OobeQuartOutEasing,
+                            ),
                         )
                     }
                     launch {
                         changelogBackdropBlur.animateTo(
-                            12f, tween(460, easing = OobeCubicOutEasing)
+                            12f,
+                            resumeTween(
+                                changelogBackdropBlur.value / 12f, 600, OobeQuartOutEasing
+                            ),
                         )
                     }
                 }
@@ -1025,8 +1053,9 @@ fun UpdateSettingsRoute(
                 title = ChromeStr.updateSettingsTitle(),
                 onBack = { router.popBack() },
                 pageBlurDp = { pageBlur.value },
-                chromeBlocked = heroChrome.blocked,
-                onChromeBlockedTap = { heroChrome.dismiss() },
+                // 日志页接管时，顶栏（返回 / 更多）的点击先让给页面：点空白等同收起日志页。
+                chromeBlocked = changelogMounted && changelogOpen,
+                onChromeBlockedTap = { changelogOpen = false },
                 endAction = { barAlpha, _, _ ->
                     SideEffect { moreMaterialAlpha.floatValue = barAlpha }
                     Box(
@@ -1086,7 +1115,11 @@ fun UpdateSettingsRoute(
                                 onExpand = {
                                     // 更新日志卡片展开期间，更多按钮位于顶栏之上，顶栏拦截覆盖不到；
                                     // 此处直接转为退出卡片，与点遮罩等价
-                                    if (heroChrome.blocked) heroChrome.dismiss() else moreOpen = true
+                                    if (changelogMounted && changelogOpen) {
+                                        changelogOpen = false
+                                    } else {
+                                        moreOpen = true
+                                    }
                                 },
                                 triggerIcon = NexioIcons.More,
                                 triggerContentDescription = CommonStr.more(),
@@ -1107,10 +1140,8 @@ fun UpdateSettingsRoute(
             ) { scrollBehavior, backdrop ->
                 UpdateSettingsScreen(
                     scrollBehavior = scrollBehavior,
-                    liquidGlassBackdrop = backdrop,
                     updateController = updateController,
                     pageBlur = pageBlur,
-                    heroChrome = heroChrome,
                     heroHidden = changelogCardReady,
                     onOpenChangelog = { origin ->
                         changelogOrigin = origin
@@ -1709,7 +1740,7 @@ fun CourseReminderRoute(
                                     backdropBlur.animateTo(
                                         0f,
                                         tween(
-                                            appearanceMillis(MORPH_EXIT_MILLIS),
+                                            appearanceMillis(MORPH_EXIT_BLUR_MILLIS),
                                             easing = OobeCubicOutEasing,
                                         ),
                                     )
@@ -2079,7 +2110,7 @@ fun CourseTimeSettingsRoute(
                                 launch {
                                     managePageBlurRadius.animateTo(
                                         targetValue = 0f,
-                                        animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing)
+                                        animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing)
                                     )
                                 }
                                 launch {
@@ -2423,7 +2454,7 @@ fun CourseManageRoute(
                         launch {
                             managePageBlurRadius.animateTo(
                                 targetValue = 0f,
-                                animationSpec = tween(MORPH_EXIT_MILLIS, easing = OobeCubicOutEasing)
+                                animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing)
                             )
                         }
                         launch {
