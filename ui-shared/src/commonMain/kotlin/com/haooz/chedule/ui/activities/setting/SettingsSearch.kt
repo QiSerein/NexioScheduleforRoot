@@ -317,7 +317,7 @@ internal fun settingsSearchIndex(
     // ── AI 功能 ──
     val ai = SettingsSearchGroup.AiFeatures
     add(entry(ai, SettingsStr.aiFeatures(), AppRoute.AiFeatures))
-    add(entry(ai, AiStr.freeQuota(), AppRoute.AiFeatures))
+    // fork 版隐藏了免费额度入口，索引里也不再列，避免搜到点进去是空白页
     add(entry(ai, AiStr.providerLabel(), AppRoute.AiFeatures, section = AiStr.byokSection()))
     if (scope.byokCustom) {
         add(entry(ai, AiStr.byokBaseUrl(), AppRoute.AiFeatures, section = AiStr.byokSection()))
