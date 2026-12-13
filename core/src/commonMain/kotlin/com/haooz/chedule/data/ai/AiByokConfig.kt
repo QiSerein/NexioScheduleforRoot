@@ -10,10 +10,10 @@ import com.haooz.chedule.data.storage.AppStorage
  */
 data class AiByokConfig(
     /** [AiProviders.presets] 里的 id；默认 DeepSeek */
-    val provider: String = AiProviders.DEEPSEEK,
+    val provider: String = "deepseek",
     val enabled: Boolean = true,
-    val baseUrl: String = AiProviders.DEFAULT_BASE_URL_HINT,
-    val model: String = AiProviders.DEFAULT_MODEL_HINT,
+    val baseUrl: String = "https://api.deepseek.com",
+    val model: String = "deepseek-flash",
     val apiKey: String = "",
 ) {
     /** 选了非免费服务商且三项都填了才算真正可用。 */
@@ -42,13 +42,10 @@ object AiByokStore {
         val enabled = prefs.getBoolean(KEY_ENABLED, true)
         val savedProvider = prefs.getString(KEY_PROVIDER, "")
         // fork 版没有免费额度：未存档或存档仍是 free 时，一律落到默认服务商（DeepSeek）
-        val provider = when {
-            savedProvider.isNotEmpty() &&
-                AiProviders.presets.any { it.id == savedProvider } &&
-                !AiProviders.isFree(savedProvider) -> savedProvider
-            enabled -> AiProviders.DEEPSEEK
-            else -> AiProviders.DEEPSEEK
-        }
+        val savedValid = savedProvider.isNotEmpty() &&
+            AiProviders.presets.any { it.id == savedProvider } &&
+            !AiProviders.isFree(savedProvider)
+        val provider = if (savedValid) savedProvider else AiProviders.DEEPSEEK
         val preset = AiProviders.byId(provider)
         return AiByokConfig(
             provider = provider,

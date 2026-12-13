@@ -14,9 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -33,7 +31,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.ai.AiByokConfig
 import com.haooz.chedule.data.ai.AiByokStore
-import com.haooz.chedule.data.ai.AiCapabilities
 import com.haooz.chedule.data.ai.AiClient
 import com.haooz.chedule.data.ai.AiProviders
 import com.haooz.chedule.data.ai.AiResult
@@ -89,22 +86,7 @@ fun AiFeaturesScreen(
     val theme = NexioTheme.colorScheme
 
     val http = remember { createHttpService(HttpTimeouts(connectSeconds = 10, readSeconds = 20)) }
-    var capabilities by remember { mutableStateOf<AiCapabilities?>(null) }
-    var quotaError by remember { mutableStateOf<String?>(null) }
-    var loading by remember { mutableStateOf(true) }
-    var reloadKey by remember { mutableIntStateOf(0) }
-
-    LaunchedEffect(reloadKey) {
-        loading = true
-        quotaError = null
-        val result = runCatching { AiClient(http).capabilities() }
-            .getOrElse { AiResult.Error(it.message ?: AiStr.quotaUnavailable()) }
-        when (result) {
-            is AiResult.Ok -> capabilities = result.value
-            is AiResult.Error -> quotaError = result.message
-        }
-        loading = false
-    }
+    // fork 版隐藏了免费额度，不再拉取 /capabilities，只保留 BYOK 通路
 
     val stored = remember { AiByokStore.load() }
     var provider by remember { mutableStateOf(stored.provider) }
