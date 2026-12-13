@@ -20,6 +20,13 @@ object AiProviders {
     /** 地址与模型都自己填 */
     const val CUSTOM = "custom"
 
+    /** fork 版默认服务商：不依赖上游服务器，用户只需填自己的 API Key。 */
+    const val DEEPSEEK = "deepseek"
+
+    /** [DEEPSEEK] 的默认地址与模型，供 [AiByokConfig] 在没有存档时预填。 */
+    const val DEFAULT_BASE_URL_HINT = "https://api.deepseek.com"
+    const val DEFAULT_MODEL_HINT = "deepseek-flash"
+
     val presets: List<AiProviderPreset> = listOf(
         AiProviderPreset(FREE, "Nexio", "", emptyList()),
 

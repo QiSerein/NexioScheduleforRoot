@@ -207,84 +207,22 @@ fun AiFeaturesScreen(
                 FeatureRow(McpStr.entry(), McpStr.entrySummary(), onOpenMcp)
             }
 
-            Spacer(modifier = Modifier.height(SECTION_GAP))
-            SmallTitle(text = AiStr.freeQuota())
-            Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
-                Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
-                    val quota = capabilities?.quota
-                    when {
-                        loading -> Text(
-                            text = AiStr.quotaLoading(),
-                            style = NexioTheme.textStyles.body2,
-                            fontSize = 14.sp,
-                            color = theme.onSurfaceVariantSummary,
-                        )
-
-                        quota != null -> {
-                            QuotaLine(
-                                label = AiStr.quotaShrink(),
-                                used = quota.shrinkUsed,
-                                limit = quota.shrinkLimit,
-                            )
-                            HorizontalDivider(
-                                modifier = Modifier.padding(vertical = 12.dp),
-                                thickness = 0.5.dp,
-                                color = theme.onSurfaceVariantActions.copy(alpha = 0.1f),
-                            )
-                            QuotaLine(
-                                label = AiStr.quotaAgent(),
-                                used = quota.agentUsed,
-                                limit = quota.agentLimit,
-                            )
-                        }
-
-                        else -> Column(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = if (quotaError != null) AiStr.quotaUnavailable() else AiStr.serverDisabled(),
-                                style = NexioTheme.textStyles.body1,
-                                fontSize = 14.sp,
-                                color = theme.onSurface,
-                            )
-                            quotaError?.let { message ->
-                                Text(
-                                    text = message,
-                                    style = NexioTheme.textStyles.footnote2,
-                                    fontSize = 14.sp,
-                                    color = theme.onSurfaceVariantSummary,
-                                    modifier = Modifier.padding(top = 4.dp),
-                                )
-                            }
-                            FlatTextButton(
-                                text = AiStr.retry(),
-                                onClick = { reloadKey++ },
-                                modifier = Modifier
-                                    .padding(top = 8.dp)
-                                    .align(Alignment.Start),
-                            )
-                        }
-                    }
-                    Text(
-                        text = AiStr.quotaNote(),
-                        style = NexioTheme.textStyles.footnote2,
-                        fontSize = 14.sp,
-                        color = theme.onSurfaceVariantSummary,
-                        modifier = Modifier.padding(top = 14.dp),
-                    )
-                }
-            }
-
+            // fork 版：免费额度依赖上游作者的服务器（nexioschedule.icu），fork 不提供该服务，
+            // 故隐藏整块入口，只保留 BYOK（自带服务商）通路。
+            // 原实现保留在下方注释中，需要恢复时取消注释即可。
             Spacer(modifier = Modifier.height(SECTION_GAP))
             SmallTitle(text = AiStr.byokSection())
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    // 服务商：默认「每日免费 AI」，其余为预设 + 自定义
+                    // 服务商：fork 版不提供「每日免费 AI」（依赖上游服务器），只列预设 + 自定义
                     OptionDropdownMenu(
                         title = AiStr.providerLabel(),
                         entry = DropdownEntry(
-                            items = AiProviders.presets.map { preset ->
+                            items = AiProviders.presets
+                                .filterNot { AiProviders.isFree(it.id) }
+                                .map { preset ->
                                 DropdownItem(
                                     text = when {
-                                        AiProviders.isFree(preset.id) -> AiStr.providerFree()
                                         AiProviders.isCustom(preset.id) -> AiStr.providerCustom()
                                         else -> preset.label
                                     },
@@ -292,11 +230,7 @@ fun AiFeaturesScreen(
                                     onClick = {
                                         haptic.performHapticFeedback(HapticFeedbackType.VirtualKey)
                                         provider = preset.id
-                                        modelCustom = when {
-                                            AiProviders.isFree(preset.id) -> false
-                                            AiProviders.isCustom(preset.id) -> true
-                                            else -> false
-                                        }
+                                        modelCustom = AiProviders.isCustom(preset.id)
                                         if (preset.models.isNotEmpty()) {
                                             baseUrl = preset.baseUrl
                                             model = preset.defaultModel
@@ -319,18 +253,7 @@ fun AiFeaturesScreen(
                         color = theme.onSurfaceVariantActions.copy(alpha = 0.1f),
                     )
 
-                    // 免费额度与自填配置互斥：切换服务商时高度做展开/收起动画
-                    CardExpand(visible = isFreeProvider) {
-                        // 显示名在服务端预设里填，没填就退回模型 ID
-                        val serverModel = capabilities?.modelDisplay?.takeIf { it.isNotBlank() }
-                            ?: capabilities?.model.orEmpty()
-                        Text(
-                            text = AiStr.providerFreeModel(serverModel),
-                            fontSize = 14.sp,
-                            color = theme.onSurfaceVariantSummary,
-                            modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 14.dp),
-                        )
-                    }
+                    // fork 版不提供免费额度，服务商恒为非 free，这里常开
                     CardExpand(visible = !isFreeProvider) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             // 自定义 / 预设两段都走展开动画：从预设切到自定义时接口地址不会突然出现
@@ -494,6 +417,8 @@ private sealed interface AiTestState {
     data class Failed(val message: String) : AiTestState
 }
 
+// fork 版隐藏了免费额度入口，此组件暂未使用；保留以便随时恢复原界面。
+@Suppress("unused")
 @Composable
 private fun QuotaLine(label: String, used: Int, limit: Int) {
     val theme = NexioTheme.colorScheme

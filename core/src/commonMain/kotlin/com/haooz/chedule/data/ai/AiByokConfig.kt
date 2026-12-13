@@ -6,14 +6,14 @@ import com.haooz.chedule.data.storage.AppStorage
  * 用户选择的模型服务商与本地配置。
  *
  * 只存在本机偏好里、只在客户端直连供应商时使用：**apikey 不上传服务器**，
- * 服务端配置里的 key 与这里互不影响。默认 [AiProviders.FREE]（Nexio 每日免费额度）。
+ * 服务端配置里的 key 与这里互不影响。默认 [AiProviders.DEEPSEEK]（fork 不提供免费额度）。
  */
 data class AiByokConfig(
-    /** [AiProviders.presets] 里的 id；默认免费额度 */
-    val provider: String = AiProviders.FREE,
-    val enabled: Boolean = false,
-    val baseUrl: String = "",
-    val model: String = "",
+    /** [AiProviders.presets] 里的 id；默认 DeepSeek */
+    val provider: String = AiProviders.DEEPSEEK,
+    val enabled: Boolean = true,
+    val baseUrl: String = AiProviders.DEFAULT_BASE_URL_HINT,
+    val model: String = AiProviders.DEFAULT_MODEL_HINT,
     val apiKey: String = "",
 ) {
     /** 选了非免费服务商且三项都填了才算真正可用。 */
@@ -39,30 +39,37 @@ object AiByokStore {
     fun load(): AiByokConfig {
         if (!AppStorage.isReady) return AiByokConfig()
         val prefs = AppStorage.store(PREFS)
-        val enabled = prefs.getBoolean(KEY_ENABLED, false)
+        val enabled = prefs.getBoolean(KEY_ENABLED, true)
         val savedProvider = prefs.getString(KEY_PROVIDER, "")
-        // 旧版本没有 provider：开着的视为「自定义」，关着的回到免费额度
+        // fork 版没有免费额度：未存档或存档仍是 free 时，一律落到默认服务商（DeepSeek）
         val provider = when {
-            savedProvider.isNotEmpty() && AiProviders.presets.any { it.id == savedProvider } -> savedProvider
-            enabled -> AiProviders.CUSTOM
-            else -> AiProviders.FREE
+            savedProvider.isNotEmpty() &&
+                AiProviders.presets.any { it.id == savedProvider } &&
+                !AiProviders.isFree(savedProvider) -> savedProvider
+            enabled -> AiProviders.DEEPSEEK
+            else -> AiProviders.DEEPSEEK
         }
+        val preset = AiProviders.byId(provider)
         return AiByokConfig(
             provider = provider,
-            enabled = enabled && provider != AiProviders.FREE,
-            baseUrl = prefs.getString(KEY_BASE_URL, ""),
-            model = prefs.getString(KEY_MODEL, ""),
+            enabled = enabled,
+            // 地址/模型没存过时用预设兜底，用户只需填 key
+            baseUrl = prefs.getString(KEY_BASE_URL, "").ifBlank { preset.baseUrl },
+            model = prefs.getString(KEY_MODEL, "").ifBlank { preset.defaultModel },
             apiKey = prefs.getString(KEY_API_KEY, ""),
         )
     }
 
     fun save(config: AiByokConfig) {
         if (!AppStorage.isReady) return
-        val provider = config.provider.ifBlank { AiProviders.FREE }
-        val enabled = config.enabled && provider != AiProviders.FREE
+        // fork 版不提供免费额度，free 视为未选择
+        val provider = config.provider
+            .ifBlank { AiProviders.DEEPSEEK }
+            .takeUnless { AiProviders.isFree(it) }
+            ?: AiProviders.DEEPSEEK
         AppStorage.store(PREFS).edit {
             putString(KEY_PROVIDER, provider)
-            putBoolean(KEY_ENABLED, enabled)
+            putBoolean(KEY_ENABLED, config.enabled)
             putString(KEY_BASE_URL, config.baseUrl.trim())
             putString(KEY_MODEL, config.model.trim())
             putString(KEY_API_KEY, config.apiKey.trim())
