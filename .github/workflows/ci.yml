@@ -23,6 +23,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # NexioUI 0.1.8 在 JitPack 上构建失败：
+      #   e: ListPopupLayout.kt: No parameter with name 'alwaysRecord' found
+      # 原因是它自己的 libs.versions.toml 仍声明 softglass 0.1.6，
+      # 而源码已用到 0.1.7 才有的 layerBackdrop(alwaysRecord = ...)。
+      # 作者本地靠 settings.gradle.kts 的 includeLocalBuild 编译 ../nexioui、../softglass
+      # 源码，所以能出包；CI 只 checkout 主仓库时就会回落 JitPack 而失败。
+      # 这里复刻同样做法：把两个库以同级目录 clone 下来，includeLocalBuild 会自动接管。
+      # 目录层级必须是工作区的上一级（github.workspace 的父目录）。
+      - name: Checkout UI libraries
+        run: |
+          git clone --depth 1 --branch 0.1.7 https://github.com/HaoZai000/SoftGlass.git "$GITHUB_WORKSPACE/../softglass"
+          git clone --depth 1 --branch 0.1.8 https://github.com/HaoZai000/NexioUI.git  "$GITHUB_WORKSPACE/../nexioui"
+          echo "softglass: $(test -f "$GITHUB_WORKSPACE/../softglass/build.gradle.kts" && echo OK || echo MISSING)"
+          echo "nexioui:   $(test -f "$GITHUB_WORKSPACE/../nexioui/build.gradle.kts" && echo OK || echo MISSING)"
+
       - name: Set up JDK 25
         uses: actions/setup-java@v4
         with:
