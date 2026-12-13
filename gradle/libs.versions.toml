@@ -8,9 +8,9 @@ sqldelight = "2.4.1"
 libsu = "6.0.0"
 
 softglass = "0.1.7"
-# fork 版固定在 0.1.7：上游 2.0.3 要求的 0.1.8 在 JitPack 上构建失败（状态 Error），
-# 拉不到依赖会让整个构建在配置阶段就挂掉。0.1.8 新增的 CurveResume 本项目未使用。
-nexioui = "0.1.7"
+# 必须用 0.1.8：SwitchScheduleScreen / AppRoutes 依赖 com.haooz.nexioui.motion 的
+# resumeTween / resumeTweenBack，这两个 API 0.1.7 没有。
+nexioui = "0.1.8"
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
 materialKolor = "4.1.1"
 compottie = "2.3.3"
