@@ -140,7 +140,7 @@ fun TabletSwitchSchedulePane(
             .background(paneSurface)
             .then(
                 if (com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier()) Modifier
-                else Modifier.layerBackdrop(overlayDialogBackdrop, alwaysRecord = true)
+                else Modifier.layerBackdrop(overlayDialogBackdrop)
             )
             .then(LocalPageStartPadding.current)
     ) {
@@ -186,7 +186,7 @@ fun TabletSwitchSchedulePane(
                         // 无材质档：玻璃全关，采样录屏层不挂
                         .then(
                             if (com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier()) Modifier
-                            else Modifier.layerBackdrop(leftBackdrop, alwaysRecord = true)
+                            else Modifier.layerBackdrop(leftBackdrop)
                         )
                 ) {
                     SwitchScheduleScreen(
@@ -302,7 +302,7 @@ fun TabletSwitchSchedulePane(
                         // 无材质档：玻璃全关，采样录屏层不挂
                         .then(
                             if (com.haooz.chedule.ui.utils.AppMaterialSettings.isNoneTier()) Modifier
-                            else Modifier.layerBackdrop(rightBackdrop, alwaysRecord = true)
+                            else Modifier.layerBackdrop(rightBackdrop)
                         )
                 ) {
                     SemesterSchedulePreview(

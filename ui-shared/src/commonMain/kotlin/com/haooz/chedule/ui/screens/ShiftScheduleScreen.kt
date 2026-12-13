@@ -364,7 +364,7 @@ fun ShiftScheduleScreen(
             Box(Modifier.then(
                 // 门控已保证只在「更多」菜单展开期间挂层，菜单本体逐帧在动
                 if (glassLayersEnabled && topBarLayerWanted) {
-                    Modifier.layerBackdrop(topBarBackdrop, alwaysRecord = true)
+                    Modifier.layerBackdrop(topBarBackdrop)
                 } else Modifier
             )) {
             ScheduleTopBar(

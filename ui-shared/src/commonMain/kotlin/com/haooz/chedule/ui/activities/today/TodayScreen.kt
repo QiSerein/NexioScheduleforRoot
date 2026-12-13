@@ -1742,7 +1742,7 @@ fun TodayScreen(
             PageLockedTopBarTheme(c.forcedDarkTheme) {
                 Box(Modifier.then(
                     if (glassLayersEnabled && topBarLayerWanted) {
-                        Modifier.layerBackdrop(topBarBackdrop, alwaysRecord = true)
+                        Modifier.layerBackdrop(topBarBackdrop)
                     } else Modifier
                 )) {
                 TodayTopBar(
