@@ -2,7 +2,7 @@
 
 <img src="docs/picture/app-icon.jpg" width="96" alt="Nexio课程表" />
 
-# Nexio 课程表
+# Nexio Schedule for Root
 
 **一套课表，两种视图 · 液态玻璃 · 本地优先**
 
@@ -147,7 +147,7 @@
 
 ## 下载与安装
 
-到 [Releases](https://github.com/HaoZai000/NexioSchedule/releases/latest) 下载最新 APK 安装即可，无需 Google 服务。
+到 [Releases](https://github.com/QiSerein/NexioScheduleforRoot/releases) 下载最新 APK 安装即可，无需 Google 服务。
 
 ## 从源码构建
 
@@ -188,6 +188,7 @@ Kotlin Multiplatform + Compose Multiplatform，四个 Gradle 模块：`androidAp
 
 | 项目 | 作者 |
 |---|---|
+| [Nexio课程表](https://github.com/HaoZai000/NexioSchedule) | HaoZai000 |
 | [Miuix](https://github.com/compose-miuix-ui/miuix) | Yukonga |
 | [OkHttp](https://github.com/square/okhttp) | Square |
 | [warehouse](https://github.com/XingHeYuZhuan/shiguang_warehouse) | XingHeYuZhuan |
