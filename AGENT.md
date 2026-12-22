@@ -215,7 +215,7 @@ AI 信封加密只有两套实现：iOS / 鸿蒙走 Rust（`native/nexio-native/
 
 - 版本号在 `androidApp/build.gradle.kts` 的 `versionCode` / `versionName`，发版前手动改；
   fork 版命名规则：上游 `v2.0.5-1222` → 本仓库 `v2.0.5.1-<构建日期 MMdd>`（第 4 段固定 `.1`，每个上游版本只发一次 release；日期自动取构建当天北京时间）。
-  `versionCode` 取上游 `205 * 100 + 1 = 20501`，必须大于已安装的上游/旧 fork 版本才能通过更新校验；
+  `versionCode` 取上游 `205 * 10 + 1 = 2051`，必须大于已安装的上游/旧 fork 版本才能通过更新校验；
 - 签名材料按 **Gradle property → 环境变量 → `keystore.properties`** 三级回落，都没有时 `assembleRelease` 因 `storeFile` 为空失败；
 - **debug 与 release 使用同一签名**，否则覆盖安装会丢 data；
 - `release` 开了 `isMinifyEnabled` + `isShrinkResources`，规则在 `androidApp/proguard-rules.pro`；

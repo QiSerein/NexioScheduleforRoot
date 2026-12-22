@@ -52,8 +52,8 @@ android {
         targetSdk = 37
         // fork 版版本号规则：上游 v2.0.5-1222 → v2.0.5.1-<构建日期 MMdd>。
         // 第 4 段固定 .1（每个上游版本只发一次 release），日期由上面的 forkBuildDate 自动生成。
-        // versionCode = 上游 versionCode(205) * 100 + 1，保证大于上游同版本、能通过更新校验。
-        versionCode = 20501
+        // versionCode = 上游 versionCode(205) * 10 + 1，保证大于上游同版本、能通过更新校验。
+        versionCode = 2051
         versionName = "2.0.5.1-$forkBuildDate"
 
         ndk {
