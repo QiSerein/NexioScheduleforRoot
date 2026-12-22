@@ -16,11 +16,11 @@ import com.haooz.chedule.data.repo.CourseRepository
  * 也不要求日历权限；既有课表恢复语义不受影响。
  */
 suspend fun restoreFullBackup(data: Map<String, Any>, repository: CourseRepository) {
-    val agendaText = data[AGENDA_ITEMS_KEY] as? String
-    val agendaItems = agendaText?.let(::decodeAgendaItems).orEmpty()
-
+    // 读侧边界归一化：本机文件路径已在 parseBackupPayload 归一过，WebDAV 直传 Map 在这里兜住（幂等）
+    val normalized = normalizeBackupData(data)
+    val agendaText = normalized[AGENDA_ITEMS_KEY] as? String
     // 结构校验放在任何写入之前：坏备份不能动本地数据，也不能先弹权限框再报错
-    validateFullScheduleBackupStructure(data)
+    validateFullScheduleBackupStructure(normalized)
     // 只要备份带日程段就要权限：即便这段是空的，也意味着本机日程与本应用写进日历的事件都要清掉
     if (agendaText != null && !AgendaCalendarBridge.ensureWritePermission()) {
         throw IllegalStateException(
@@ -34,13 +34,14 @@ suspend fun restoreFullBackup(data: Map<String, Any>, repository: CourseReposito
         )
     }
 
-    repository.importAllPreferences(data)
-    if (agendaText != null) {
-        // 日程是全局数据：整份替换，不跟当前课表走
-        AgendaRepository().replaceAll(agendaItems)
+    val agendaItems = agendaText?.let(::decodeAgendaItems)
+    repository.importAllPreferences(normalized)
+    if (agendaItems != null) {
+        val agenda = AgendaRepository()
+        agenda.replaceAll(agendaItems)
         // 先清本应用的旧事件，已删日程的提醒才不会留在日历里
         AgendaCalendarBridge.clearAllEvents()
         // 逐条写入：upsert 按 `CUSTOM_APP_URI` 认领同 id 事件，重复恢复不会产生重复条目
-        agendaItems.forEach { AgendaCalendarBridge.upsertEvent(it) }
+        agenda.getAll().forEach { AgendaCalendarBridge.upsertEvent(it) }
     }
 }

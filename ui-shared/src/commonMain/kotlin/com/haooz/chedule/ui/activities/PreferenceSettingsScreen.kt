@@ -61,7 +61,6 @@ import com.haooz.chedule.viewmodel.settingsViewModel
 import org.jetbrains.compose.resources.DrawableResource
 import org.jetbrains.compose.resources.painterResource
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.scaffold.Scaffold
@@ -161,13 +160,13 @@ fun PreferenceSettingsScreen(
             appPrefs.getBoolean(AppMaterialSettings.KEY_TRUE_PROGRESSIVE_BLUR, true)
         )
     }
-    // 统一限制：玻璃需要「模糊 + 着色」两段能力，任一不可用（Android < 33）一律锁进无材质档；
-    // 桌面 / iOS 恒支持不锁。判据与 AppMaterialSettings.normalize 共用 isGlassCapable()。
-    val materialLocked = !AppMaterialSettings.isGlassCapable()
-    val effectiveMaterialLevel = if (materialLocked) {
-        AppMaterialSettings.NONE
-    } else {
-        appMaterialLevel
+    val softTierAvailable = AppMaterialSettings.isGlassCapable()
+    val materialLocked = !AppMaterialSettings.isMaterialSelectable()
+    val effectiveMaterialLevel = when {
+        materialLocked -> AppMaterialSettings.NONE
+        // 存档档位本机不支持时显示降级后的实际档位（例如存档柔光的 API 31/32 机器）
+        AppMaterialSettings.isLevelCapable(appMaterialLevel) -> appMaterialLevel
+        else -> AppMaterialSettings.level
     }
     // 启动时同步到全局，后续材质效果直接读 AppMaterialSettings.level；
     // 渐进模糊开关也在这里兜一次（未调 load() 的入口靠它对齐）。
@@ -178,11 +177,6 @@ fun PreferenceSettingsScreen(
 
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
-    // 液态玻璃效果的透明下拉颜色
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
 
     Scaffold(
         topBar = {}
@@ -305,14 +299,14 @@ fun PreferenceSettingsScreen(
                                         listOf(
                                             DropdownItem(
                                                 text = AppMaterialSettings.labelOf(AppMaterialSettings.NONE),
-                                                selected = effectiveMaterialLevel == AppMaterialSettings.NONE,
+                                                selected = true,
                                                 onClick = { selectAppMaterial(AppMaterialSettings.NONE) },
                                             )
                                         )
                                     } else {
-                                        // 玻璃两档保留二级；其余两档直接平铺，不再套二级菜单
-                                        listOf(
-                                            DropdownItem(
+                                        // 玻璃两档保留二级（缺 AGSL 着色时不出现）；其余两档直接平铺
+                                        listOfNotNull(
+                                            if (softTierAvailable) DropdownItem(
                                                 text = PreferenceStr.glassTexture(),
                                                 summary = listOf(
                                                     AppMaterialSettings.BEST,
@@ -329,7 +323,7 @@ fun PreferenceSettingsScreen(
                                                         onClick = { selectAppMaterial(value) },
                                                     )
                                                 },
-                                            ),
+                                            ) else null,
                                             DropdownItem(
                                                 text = AppMaterialSettings.labelOf(
                                                     AppMaterialSettings.BALANCED
@@ -355,12 +349,15 @@ fun PreferenceSettingsScreen(
                                 )
                                 OptionDropdownMenu(
                                     title = PreferenceStr.appMaterialEffect(),
-                                    // summary 为空时自动显示当前选中档位；锁定态给出原因
-                                    summary = if (materialLocked) PreferenceStr.materialLockedSummary() else null,
+                                    // summary 为空时自动显示当前选中档位；锁定 / 仅磨砂可用时给出原因
+                                    summary = when {
+                                        materialLocked -> PreferenceStr.materialLockedSummary()
+                                        !softTierAvailable -> PreferenceStr.materialFrostedOnlySummary()
+                                        else -> null
+                                    },
                                     entry = appMaterialEntry,
                                     collapseOnSelection = true,
                                     liquidGlassBackdrop = liquidGlassBackdrop,
-                                    dropdownColors = liquidGlassDropdownColors,
                                 )
                             }
                             // 与「应用材质效果」同一张卡片：默认样式 / COUI 样式，无材质档（含能力锁定）时禁用
@@ -401,7 +398,6 @@ fun PreferenceSettingsScreen(
                                 entry = progressiveBlurEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                             CardExpand(visible = islandNotification) {
                                 SwitchPreference(
@@ -454,7 +450,6 @@ fun PreferenceSettingsScreen(
                                 entry = mainUiStyleEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                         }
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -485,7 +480,6 @@ fun PreferenceSettingsScreen(
                                 entry = homepageEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                         }
                         Column(modifier = Modifier.fillMaxWidth()) {
@@ -589,7 +583,6 @@ fun PreferenceSettingsScreen(
                                 entry = repoEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
 
                             val weatherSourceEntry = DropdownEntry(
@@ -598,7 +591,7 @@ fun PreferenceSettingsScreen(
                                     "xiaomi" to WeatherStr.sourceXiaomi(),
                                     "weathercn" to WeatherStr.sourceWeatherCn(),
                                     "openmeteo" to WeatherStr.sourceOpenMeteo(),
-                                ).map { (key, label) ->
+                                ).map { [key, label] ->
                                     DropdownItem(
                                         text = label,
                                         selected = weatherSource == key,
@@ -617,7 +610,6 @@ fun PreferenceSettingsScreen(
                                 entry = weatherSourceEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
 
                             val holidaySourceEntry = DropdownEntry(
@@ -647,7 +639,6 @@ fun PreferenceSettingsScreen(
                                 entry = holidaySourceEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                         }
                     }

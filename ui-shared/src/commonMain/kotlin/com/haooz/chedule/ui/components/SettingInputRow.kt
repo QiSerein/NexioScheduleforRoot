@@ -1,8 +1,12 @@
 package com.haooz.chedule.ui.components
 
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -36,6 +40,8 @@ fun SettingInputRow(
     enabled: Boolean = true,
     masked: Boolean = false,
     keyboardType: KeyboardType = if (masked) KeyboardType.Password else KeyboardType.Uri,
+    /** 标签下方的附加操作（如 Cookie 字段的「前往获取」）。 */
+    action: (@Composable () -> Unit)? = null,
 ) {
     val theme = NexioTheme.colorScheme
     var focused by remember { mutableStateOf(false) }
@@ -47,34 +53,69 @@ fun SettingInputRow(
     ) {
         Text(
             label,
-            modifier = Modifier.weight(1f),
+            modifier = Modifier.weight(if (action == null) 1f else 0.34f),
             fontSize = 17.sp,
             fontWeight = FontWeight.Medium,
             color = theme.onSurface,
         )
-        NativeTextField(
-            value = value,
-            onValueChange = {
-                if (it.length <= 4096 && '\n' !in it && '\r' !in it) {
-                    onValueChange(it)
-                }
-            },
-            modifier = Modifier.fillMaxWidth(0.65f),
-            hint = hint,
-            textStyle = TextStyle(
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-                color = theme.onSurface,
-            ),
-            singleLine = true,
-            textAlign = TextAlign.End,
-            enabled = enabled,
-            password = masked && !focused,
-            onFocusChanged = { focused = it },
-            keyboardOptions = KeyboardOptions(
-                keyboardType = keyboardType,
-                autoCorrectEnabled = false,
-            ),
-        )
+        if (action == null) {
+            NativeTextField(
+                value = value,
+                onValueChange = {
+                    if (it.length <= 4096 && '\n' !in it && '\r' !in it) {
+                        onValueChange(it)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(0.65f),
+                hint = hint,
+                textStyle = TextStyle(
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = theme.onSurface,
+                ),
+                singleLine = true,
+                textAlign = TextAlign.End,
+                enabled = enabled,
+                password = masked && !focused,
+                onFocusChanged = { focused = it },
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = keyboardType,
+                    autoCorrectEnabled = false,
+                ),
+            )
+        } else {
+            Row(
+                modifier = Modifier.weight(0.66f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+            ) {
+                NativeTextField(
+                    value = value,
+                    onValueChange = {
+                        if (it.length <= 4096 && '\n' !in it && '\r' !in it) {
+                            onValueChange(it)
+                        }
+                    },
+                    modifier = Modifier.weight(1f),
+                    hint = hint,
+                    textStyle = TextStyle(
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = theme.onSurface,
+                    ),
+                    singleLine = true,
+                    textAlign = TextAlign.End,
+                    enabled = enabled,
+                    password = masked && !focused,
+                    onFocusChanged = { focused = it },
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = keyboardType,
+                        autoCorrectEnabled = false,
+                    ),
+                )
+                Spacer(Modifier.width(8.dp))
+                action()
+            }
+        }
     }
 }

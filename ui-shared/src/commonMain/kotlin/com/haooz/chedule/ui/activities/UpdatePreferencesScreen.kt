@@ -20,7 +20,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.unit.dp
@@ -29,7 +28,6 @@ import com.haooz.chedule.i18n.AboutStr
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.scaffold.Scaffold
@@ -50,11 +48,6 @@ fun UpdatePreferencesScreen(
     var updateChannel by remember { mutableStateOf(prefs.getString("update_channel", "stable")) }
     var autoCheckUpdate by remember { mutableStateOf(prefs.getBoolean("auto_check_update", true)) }
     var updateReminder by remember { mutableStateOf(prefs.getBoolean("update_reminder", true)) }
-    // 液态玻璃效果的透明下拉颜色
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
 
     /** 换通道：写盘 + 清掉上次查到的版本缓存（更新页下次进会重查）。 */
     fun setChannel(channel: String) {
@@ -125,7 +118,6 @@ fun UpdatePreferencesScreen(
                                 entry = channelEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                             // fork 版只发布在本仓库 GitHub Release，不再提供 Gitee 源
                             val downloadSourceEntry = DropdownEntry(
@@ -145,7 +137,6 @@ fun UpdatePreferencesScreen(
                                 entry = downloadSourceEntry,
                                 collapseOnSelection = true,
                                 liquidGlassBackdrop = liquidGlassBackdrop,
-                                dropdownColors = liquidGlassDropdownColors,
                             )
                         }
                     }

@@ -50,8 +50,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.fastCoerceIn
 import androidx.compose.ui.util.fastRoundToInt
 import androidx.compose.ui.util.lerp
+import com.haooz.nexioui.dropdown.GlassDragPressScale
 import com.haooz.nexioui.interaction.DampedDragAnimation
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -133,14 +135,12 @@ fun LiquidGlassBottomBar(
         }
     // 无材质档才需要实色底；玻璃档由材质自己画
     val surface: DrawScope.() -> Unit = remember(containerColor) { { drawRect(containerColor) } }
-
     BoxWithConstraints(modifier, contentAlignment = Alignment.CenterStart) {
         val density = LocalDensity.current
         val densityScale = density.density
         val tabWidth = with(density) {
             (constraints.maxWidth.toFloat() - 8f.dp.toPx()) / tabsCount
         }
-
         val offsetAnimation = remember { Animatable(0f) }
         val panelOffset by remember(density) {
             derivedStateOf {
@@ -150,7 +150,6 @@ fun LiquidGlassBottomBar(
                 }
             }
         }
-
         val isLtr = LocalLayoutDirection.current == LayoutDirection.Ltr
         val animationScope = rememberCoroutineScope()
         val maxTabIndex = (tabsCount - 1).coerceAtLeast(0)
@@ -200,7 +199,6 @@ fun LiquidGlassBottomBar(
                     onTabSelected(index)
                 }
         }
-
         val interactiveHighlight = remember(animationScope) {
             InteractiveHighlight(
                 animationScope = animationScope,
@@ -215,6 +213,7 @@ fun LiquidGlassBottomBar(
                     )
                 },
                 isDark = { GlassEnvironment.isDark },
+                useGlassLight = { AppMaterialSettings.glassEffectsEnabled() },
             )
         }
 
@@ -252,21 +251,23 @@ fun LiquidGlassBottomBar(
                 .fillMaxWidth()
         ) {
             // 玻璃：只画进收进来一圈的那块，按压高光跟着画在裁剪内
-            Box(
-                Modifier
-                    .fillMaxSize()
-                    .padding(
-                        horizontal = CAPTURE_GLASS_INSET_X,
-                        vertical = CAPTURE_GLASS_INSET_Y,
-                    )
-                    .drawBackdrop(
-                        backdrop = backdrop,
-                        shape = shape,
-                        effects = barEffects,
-                        onDrawSurface = if (glassEffectsOn) null else surface,
-                    )
-                    .then(interactiveHighlight.modifier)
-            )
+            ProvideGlassPressLight(interactiveHighlight) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(
+                            horizontal = CAPTURE_GLASS_INSET_X,
+                            vertical = CAPTURE_GLASS_INSET_Y,
+                        )
+                        .drawBackdrop(
+                            backdrop = backdrop,
+                            shape = shape,
+                            effects = barEffects,
+                            onDrawSurface = if (glassEffectsOn) null else surface,
+                        )
+                        .then(interactiveHighlight.modifier)
+                )
+            }
             // 图标：列宽与位置跟可见底栏逐项一致，只差缩放
             Row(
                 Modifier
@@ -285,32 +286,49 @@ fun LiquidGlassBottomBar(
         }
 
         // ② 可见底栏：玻璃按压时微微放大，图标保持原尺寸（放大交给滑块里那份）
-        Row(
-            Modifier
-                .graphicsLayer { translationX = panelOffset }
-                .drawBackdrop(
-                    backdrop = backdrop,
-                    shape = shape,
-                    effects = barEffects,
-                    // 与柔光档一致：底栏整体不画投影，只留选中滑块的阴影
-                    shadow = null,
-                    layerBlock = {
-                        val progress = dampedDragAnimation.pressProgress
-                        val scale = lerp(1f, 1f + 16f.dp.toPx() / size.width, progress)
-                        scaleX = scale
-                        scaleY = scale
-                    },
-                    onDrawSurface = if (glassEffectsOn) null else surface,
-                )
-                .then(interactiveHighlight.modifier)
-                .height(barHeight)
-                .fillMaxWidth()
-                .padding(4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            content = content,
-        )
+        ProvideGlassPressLight(interactiveHighlight) {
+            Row(
+                Modifier
+                    .graphicsLayer { translationX = panelOffset }
+                    .drawBackdrop(
+                        backdrop = backdrop,
+                        shape = shape,
+                        effects = barEffects,
+                        // 与柔光档一致：底栏整体不画投影，只留选中滑块的阴影
+                        shadow = null,
+                        layerBlock = {
+                            val progress = dampedDragAnimation.pressProgress
+                            val scale = 1f + GlassDragPressScale * progress
+                            scaleX = scale
+                            scaleY = scale
+                        },
+                        onDrawSurface = if (glassEffectsOn) null else surface,
+                        // 可见底栏只在材质开启时参与融球；上面的录制副本不参与
+                        melt = glassEffectsOn,
+                    )
+                    .then(interactiveHighlight.modifier)
+                    .height(barHeight)
+                    .fillMaxWidth()
+                    .padding(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                content = content,
+            )
+        }
 
         // 选中滑块：采样 combined(page, tabs)，按按压进度做透镜 + 色散
+        val sliderEffects: GlassEffectScope.() -> Unit = remember(glassEffectsOn, densityScale) {
+            {
+                if (glassEffectsOn) {
+                    val progress = dampedDragAnimation.pressProgress
+                    liquidLens(
+                        key = LIQUID_SLIDER_LENS_KEY,
+                        heightPx = 10f * densityScale * progress,
+                        amountPx = 14f * densityScale * progress,
+                        dispersion = progress,
+                    )
+                }
+            }
+        }
         val sliderModifier = Modifier
             .padding(horizontal = 4.dp)
             .graphicsLayer {
@@ -325,19 +343,17 @@ fun LiquidGlassBottomBar(
             .drawBackdrop(
                 backdrop = sliderBackdrop,
                 shape = shape,
-                effects = {
-                    val progress = dampedDragAnimation.pressProgress
-                    liquidLens(
-                        key = LIQUID_SLIDER_LENS_KEY,
-                        heightPx = 10f * densityScale * progress,
-                        amountPx = 14f * densityScale * progress,
-                        dispersion = progress,
-                    )
-                },
+                effects = sliderEffects,
                 shadow = {
                     val progress = dampedDragAnimation.pressProgress
-                    if (progress > 0.001f) Shadow(alpha = progress) else null
+                    if (progress > 0.001f) Shadow(
+                        radius = 24.dp,
+                        offset = androidx.compose.ui.unit.DpOffset.Zero,
+                        color = Color.Black.copy(alpha = 0.1f),
+                        alpha = progress,
+                    ) else null
                 },
+                // 选中滑块也是控件层（嵌在底栏里，嵌套不互融）
                 layerBlock = {
                     scaleX = dampedDragAnimation.scaleX
                     scaleY = dampedDragAnimation.scaleY
@@ -364,7 +380,6 @@ fun LiquidGlassBottomBar(
             )
             .height(sliderHeight)
             .fillMaxWidth(1f / tabsCount)
-
         Box(sliderModifier)
     }
 }
@@ -438,14 +453,12 @@ private val CAPTURE_GLASS_INSET_Y = 2.5.dp
  */
 private object LensCapCache {
     private const val MAX_ENTRIES = 4
-
     private val widths = FloatArray(MAX_ENTRIES)
     private val heights = FloatArray(MAX_ENTRIES)
     private val values = arrayOfNulls<G2CapsuleGeometry>(MAX_ENTRIES)
     private var count = 0
     private var cursor = 0
     private var hint = -1
-
     fun of(width: Float, height: Float): G2CapsuleGeometry {
         val last = hint
         if (last >= 0 && widths[last] == width && heights[last] == height) {
@@ -564,5 +577,3 @@ half4 main(float2 coord) {
     return color;
 }
 """
-
-

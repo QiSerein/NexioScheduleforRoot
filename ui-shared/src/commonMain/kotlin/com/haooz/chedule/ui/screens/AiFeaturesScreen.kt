@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.HorizontalDivider
+import com.haooz.nexioui.divider.HorizontalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,7 +21,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -50,7 +49,6 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import kotlinx.coroutines.launch
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
@@ -104,15 +102,6 @@ fun AiFeaturesScreen(
     var apiKey by remember { mutableStateOf(stored.apiKey) }
     val scope = rememberCoroutineScope()
     var testState by remember { mutableStateOf<AiTestState>(AiTestState.Idle) }
-
-    val dropdownColors = if (liquidGlassBackdrop != null) {
-        DropdownDefaults.dropdownColors(
-            containerColor = Color.Transparent,
-            selectedContainerColor = Color.Transparent,
-        )
-    } else {
-        DropdownDefaults.dropdownColors()
-    }
 
     /** 没有保存按钮：服务商、模型与 key 任意一项改动都立即落盘。 */
     fun persistByok(
@@ -191,7 +180,6 @@ fun AiFeaturesScreen(
 
             // fork 版：免费额度依赖上游作者的服务器（nexioschedule.icu），fork 不提供该服务，
             // 故隐藏整块入口，只保留 BYOK（自带服务商）通路。
-            // 原实现保留在下方注释中，需要恢复时取消注释即可。
             Spacer(modifier = Modifier.height(SECTION_GAP))
             SmallTitle(text = AiStr.byokSection())
             Card(modifier = Modifier.fillMaxWidth(), insideMargin = PaddingValues(0.dp)) {
@@ -226,14 +214,9 @@ fun AiFeaturesScreen(
                         collapseOnSelection = true,
                         maxHeight = 420.dp,
                         liquidGlassBackdrop = liquidGlassBackdrop,
-                        dropdownColors = dropdownColors,
                     )
 
-                    HorizontalDivider(
-                        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-                        thickness = 0.5.dp,
-                        color = theme.onSurfaceVariantActions.copy(alpha = 0.1f),
-                    )
+                    HorizontalDivider(modifier = Modifier.padding(start = 16.dp, end = 16.dp))
 
                     // fork 版不提供免费额度，服务商恒为非 free，这里常开
                     CardExpand(visible = !isFreeProvider) {
@@ -291,7 +274,6 @@ fun AiFeaturesScreen(
                                         collapseOnSelection = true,
                                         maxHeight = 360.dp,
                                         liquidGlassBackdrop = liquidGlassBackdrop,
-                                        dropdownColors = dropdownColors,
                                     )
                                     CardExpand(visible = modelCustom) {
                                         SettingInputRow(

@@ -15,6 +15,13 @@ compose.resources {
     publicResClass = true
 }
 
+// 课程模型含 List/Map，默认会被判成不稳定，卡片在自身动画期间无法跳过重组。
+composeCompiler {
+    stabilityConfigurationFiles.set(
+        listOf(project.layout.projectDirectory.file("compose-stability.conf"))
+    )
+}
+
 // iOS 默认关闭（-Pnexio.ios=true 开启）。
 val enableIos = (project.findProperty("nexio.ios") as? String)?.toBoolean() ?: false
 
@@ -65,7 +72,12 @@ kotlin {
 
     android {
         namespace = "com.haooz.chedule.uishared"
-        compileSdk = 37
+        // Compose 1.13 的 AAR 元数据要求 compileSdk ≥ 37.1
+        compileSdk {
+            version = release(37) {
+                minorApiLevel = 1
+            }
+        }
         minSdk = 26
         // CMP 1.8+ 的 androidLibrary 必须显式开资源。
         androidResources.enable = true
@@ -108,15 +120,16 @@ kotlin {
 
         // shader 冒烟测试需要 Skia 的运行时编译器。
         jvmTest.dependencies {
-            implementation(compose.desktop.currentOs)
+            implementation(libs.compose.ui)
+            implementation(libs.compose.foundation)
         }
 
         commonMain.dependencies {
-            implementation(compose.foundation)
-            implementation(compose.ui)
-            implementation(compose.material3)
+            implementation(libs.compose.foundation)
+            implementation(libs.compose.ui)
+            implementation(libs.compose.material3)
             // Res / painterResource 被 :androidApp 直接引用，必须 api。
-            api(compose.components.resources)
+            api(libs.compose.components.resources)
             implementation(libs.compottie)
             api(libs.softglass)
             api(libs.nexioui)
@@ -145,4 +158,9 @@ tasks.configureEach {
             }
         }
     }
+}
+
+// skiko 用 System.load 加载本地库；JDK 24+ 不带这个开关会打 restricted method 警告。
+tasks.withType<org.gradle.api.tasks.testing.Test>().configureEach {
+    jvmArgs("--enable-native-access=ALL-UNNAMED")
 }

@@ -14,19 +14,24 @@ import androidx.compose.ui.viewinterop.UIKitView
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.showToast
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.data.util.parseJsonArray
 import com.haooz.chedule.i18n.L
 import com.haooz.chedule.ui.utils.IosUiHost
 import kotlinx.cinterop.useContents
 import platform.Foundation.NSError
 import platform.Foundation.NSTimer
+import platform.Foundation.NSHTTPCookie
 import platform.Foundation.NSURL
 import platform.Foundation.NSURLRequest
 import platform.UIKit.UIDevice
 import platform.UIKit.UIEdgeInsetsMake
 import platform.UIKit.UIScrollViewContentInsetAdjustmentBehavior
 import platform.WebKit.WKNavigation
+import platform.WebKit.WKNavigationAction
 import platform.WebKit.WKNavigationDelegateProtocol
+import platform.WebKit.WKUIDelegateProtocol
+import platform.WebKit.WKWindowFeatures
 import platform.WebKit.WKScriptMessage
 import platform.WebKit.WKScriptMessageHandlerProtocol
 import platform.WebKit.WKUserContentController
@@ -34,6 +39,9 @@ import platform.WebKit.WKUserScript
 import platform.WebKit.WKUserScriptInjectionTime
 import platform.WebKit.WKWebView
 import platform.WebKit.WKWebViewConfiguration
+import platform.WebKit.WKWebsiteDataStore
+import platform.darwin.dispatch_async
+import platform.darwin.dispatch_get_main_queue
 import platform.darwin.NSObject
 
 private const val TAG = "IosWebHost"
@@ -176,6 +184,9 @@ fun rememberIosWebHost(config: WebHostConfig, events: WebHostEvents): WebHost {
                 controller.evalWithResult(js, onResult)
 
             override fun setImportTableId(tableId: String) = controller.core.setImportTableId(tableId)
+
+            override fun currentCookies(url: String?, onResult: (String?) -> Unit) =
+                controller.currentCookies(url, onResult)
         }
     }
 }
@@ -201,6 +212,9 @@ private class IosWebHostController {
     )
 
     private val handler = BridgeHandler { name, args -> handle(name, args) }
+    private val uiDelegate = SameWebViewUIDelegate { request ->
+        webView.loadRequest(request)
+    }
     private val navDelegate = NavDelegate(
         onFinish = { title ->
             NexioLog.d(TAG, "didFinish: $title")
@@ -230,6 +244,7 @@ private class IosWebHostController {
         },
     ).apply {
         navigationDelegate = navDelegate
+        UIDelegate = this@IosWebHostController.uiDelegate
         // 登录态与 Android 一样跨页面保存：默认 WKWebsiteDataStore 就是共享的
         opaque = false
         backgroundColor = platform.UIKit.UIColor.clearColor
@@ -339,6 +354,20 @@ private class IosWebHostController {
      * 执行 JS 并回传结果（AI 教务导入读页面/打接口）。WKWebView completion 回主线程，结果可能是 NSString/NSNumber/NSArray，
      * 统一 `toString()`：正常取脚本 `return` 的字符串，对象也能看到内容而非静默 null。
      */
+    fun currentCookies(url: String?, onResult: (String?) -> Unit) {
+        val targetUrl = url?.takeIf { it.isNotBlank() } ?: webView.URL?.absoluteString
+        val targetHost = targetUrl?.let { NSURL.URLWithString(it)?.host }?.lowercase()
+        WKWebsiteDataStore.defaultDataStore().httpCookieStore.getAllCookies { cookies ->
+            val matched = cookies.orEmpty().filterIsInstance<NSHTTPCookie>().filter { cookie ->
+                val domain = cookie.domain.orEmpty().removePrefix(".").lowercase()
+                targetHost.isNullOrBlank() || targetHost == domain || targetHost.endsWith("." + domain)
+            }
+            val header = matched.joinToString("; ") { "${it.name.orEmpty()}=${it.value.orEmpty()}" }
+            val result = header.takeIf { it.isNotBlank() }
+            dispatch_async(dispatch_get_main_queue()) { onResult(result) }
+        }
+    }
+
     fun evalWithResult(js: String, onResult: (String?) -> Unit) {
         webView.evaluateJavaScript(js) { result: Any?, _: NSError? ->
             onResult(result?.toString())
@@ -350,6 +379,7 @@ private class IosWebHostController {
         timer = null
         webView.stopLoading()
         webView.navigationDelegate = null
+        webView.UIDelegate = null
         webView.configuration.userContentController
             .removeScriptMessageHandlerForName(HANDLER_NAME)
     }
@@ -369,7 +399,7 @@ private class IosWebHostController {
     private fun handle(name: String, args: List<Any?>) {
         NexioLog.d(TAG, "bridge: $name")
         when (name) {
-            "netLog" -> runCatching { recordEduNetLog(args.getOrNull(0)?.toString().orEmpty()) }
+            "netLog" -> ignoreFailure { recordEduNetLog(args.getOrNull(0)?.toString().orEmpty()) }
             "showToast" -> showToast(args.getOrNull(0)?.toString().orEmpty())
             "showAlert" -> {
                 val promiseId = args.getOrNull(3)?.toString()
@@ -509,6 +539,24 @@ private class BridgeHandler(
         val name = body["m"] as? String ?: return
         val args = (body["a"] as? List<*>)?.map { it } ?: emptyList<Any?>()
         onMessage(name, args)
+    }
+}
+
+/** target="_blank" / window.open：不新建 WKWebView，直接把请求交给当前页面加载。 */
+private class SameWebViewUIDelegate(
+    private val onOpen: (NSURLRequest) -> Unit,
+) : NSObject(), WKUIDelegateProtocol {
+
+    override fun webView(
+        webView: WKWebView,
+        createWebViewWithConfiguration: WKWebViewConfiguration,
+        forNavigationAction: WKNavigationAction,
+        windowFeatures: WKWindowFeatures,
+    ): WKWebView? {
+        if (forNavigationAction.targetFrame == null && forNavigationAction.request.URL != null) {
+            onOpen(forNavigationAction.request)
+        }
+        return null
     }
 }
 

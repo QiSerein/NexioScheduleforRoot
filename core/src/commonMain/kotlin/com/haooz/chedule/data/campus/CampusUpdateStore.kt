@@ -1,0 +1,166 @@
+package com.haooz.chedule.data.campus
+
+import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.storage.AppStorage
+import kotlin.time.Clock
+
+/** 校园课表自动更新设置与上次更新结果。 */
+data class CampusUpdateState(
+    val intervalHours: Int = 0,
+    val targetScheduleId: String = "",
+    val lastUpdatedAt: Long = 0L,
+    val lastAdded: Int = 0,
+    val lastRemoved: Int = 0,
+    val lastChanged: Int = 0,
+    val lastTotal: Int = 0,
+)
+
+data class CampusCourseDiff(
+    val added: Int,
+    val removed: Int,
+    val changed: Int,
+    val total: Int,
+)
+
+object CampusUpdateStore {
+    private const val PREFS_NAME = "campus_update"
+    private const val KEY_INTERVAL = "interval_hours"
+    private const val KEY_TARGET_SCHEDULE = "target_schedule_id"
+    private const val KEY_LAST_AT = "last_updated_at"
+    private const val KEY_ADDED = "last_added"
+    private const val KEY_REMOVED = "last_removed"
+    private const val KEY_CHANGED = "last_changed"
+    private const val KEY_TOTAL = "last_total"
+    private const val KEY_SYNCED_SCHEDULES = "synced_schedules"
+
+    /** 自动更新间隔选项（小时）；0 表示仅手动更新。 */
+    val intervalOptions = listOf(0, 6, 12, 24, 72, 168)
+
+    fun load(): CampusUpdateState {
+        val prefs = AppStorage.store(PREFS_NAME)
+        return CampusUpdateState(
+            intervalHours = prefs.getInt(KEY_INTERVAL, 0),
+            targetScheduleId = prefs.getString(KEY_TARGET_SCHEDULE, ""),
+            lastUpdatedAt = prefs.getLong(KEY_LAST_AT, 0L),
+            lastAdded = prefs.getInt(KEY_ADDED, 0),
+            lastRemoved = prefs.getInt(KEY_REMOVED, 0),
+            lastChanged = prefs.getInt(KEY_CHANGED, 0),
+            lastTotal = prefs.getInt(KEY_TOTAL, 0),
+        )
+    }
+
+    fun setIntervalHours(hours: Int) {
+        val safe = hours.coerceAtLeast(0)
+        AppStorage.store(PREFS_NAME).edit { putInt(KEY_INTERVAL, safe) }
+    }
+
+    fun setTargetSchedule(scheduleId: String) {
+        AppStorage.store(PREFS_NAME).edit { putString(KEY_TARGET_SCHEDULE, scheduleId) }
+    }
+
+    /** 该课表是否已经同步过：首次同步覆盖整张课表，之后只更新同步课程并保留手工内容。 */
+    fun hasSynced(scheduleId: String): Boolean {
+        if (scheduleId.isBlank()) return false
+        return syncedSchedules().contains(scheduleId)
+    }
+
+    fun markUpdated(
+        diff: CampusCourseDiff,
+        scheduleId: String? = null,
+        now: Long = Clock.System.now().toEpochMilliseconds(),
+    ) {
+        val prefs = AppStorage.store(PREFS_NAME)
+        prefs.edit {
+            putLong(KEY_LAST_AT, now)
+            putInt(KEY_ADDED, diff.added)
+            putInt(KEY_REMOVED, diff.removed)
+            putInt(KEY_CHANGED, diff.changed)
+            putInt(KEY_TOTAL, diff.total)
+            if (!scheduleId.isNullOrBlank()) {
+                putString(KEY_SYNCED_SCHEDULES, (syncedSchedules() + scheduleId).joinToString("\n"))
+            }
+        }
+    }
+
+    private fun syncedSchedules(): Set<String> {
+        val raw = AppStorage.store(PREFS_NAME).getString(KEY_SYNCED_SCHEDULES, "")
+        return raw.split('\n').filter { it.isNotBlank() }.toSet()
+    }
+
+    fun needsUpdate(
+        state: CampusUpdateState = load(),
+        now: Long = Clock.System.now().toEpochMilliseconds(),
+    ): Boolean {
+        if (state.intervalHours <= 0) return false
+        if (state.lastUpdatedAt <= 0L) return true
+        return now - state.lastUpdatedAt >= state.intervalHours * 60L * 60L * 1000L
+    }
+
+    fun nextUpdateAt(state: CampusUpdateState): Long? {
+        if (state.intervalHours <= 0 || state.lastUpdatedAt <= 0L) return null
+        return state.lastUpdatedAt + state.intervalHours * 60L * 60L * 1000L
+    }
+
+    fun diff(old: List<Course>, new: List<Course>): CampusCourseDiff {
+        val oldFull = old.groupingBy(::fullKey).eachCount()
+        val newFull = new.groupingBy(::fullKey).eachCount()
+        val added = newFull.entries.sumOf { (key, count) ->
+            (count - (oldFull[key] ?: 0)).coerceAtLeast(0)
+        }
+        val removed = oldFull.entries.sumOf { (key, count) ->
+            (count - (newFull[key] ?: 0)).coerceAtLeast(0)
+        }
+        val oldByBase = old.groupBy(::baseKey)
+        val newByBase = new.groupBy(::baseKey)
+        val changed = newByBase.entries.count { (base, newList) ->
+            val oldList = oldByBase[base] ?: return@count false
+            oldList.map(::detailKey).sorted() != newList.map(::detailKey).sorted()
+        }
+        return CampusCourseDiff(added = added, removed = removed, changed = changed, total = new.size)
+    }
+
+    private fun baseKey(course: Course): String =
+        "${course.name}|${course.dayOfWeek}|${course.startSection}|${course.endSection}"
+
+    private fun detailKey(course: Course): String =
+        "${course.teacher}|${course.classroom}|${course.weekType}|${course.startWeek}|${course.endWeek}|" +
+            "${course.selectedWeeks.joinToString(",")}|${course.isCustomTime}|${course.customStartTime}|${course.customEndTime}"
+
+    private fun fullKey(course: Course): String = "${baseKey(course)}|${detailKey(course)}"
+}
+
+/**
+ * 课表合并：只替换「本功能包此前的同步课程」，手工课、其他功能包的课程原样保留，
+ * 用户在这些同步课上补的备注/自定义时间/颜色也带回新课程。首次同步不经过合并，直接覆盖。
+ */
+object CampusCourseMerger {
+    fun prefixFor(packId: String): String = "cp_${packId}_"
+
+    fun merge(packId: String, existing: List<Course>, incoming: List<Course>): List<Course> {
+        val prefix = prefixFor(packId)
+        val oldById = existing.filter { it.id.startsWith(prefix) }.associateBy { it.id }
+        val oldSlotIndex = existing.withIndex()
+            .filter { it.value.id.startsWith(prefix) }
+            .associate { it.value.slotKey() to it.value }
+        val manual = existing.filter { !it.id.startsWith(prefix) }
+        val synced = incoming.map { course ->
+            val previous = oldById[course.id] ?: oldSlotIndex[course.slotKey()]
+            if (previous == null) {
+                course
+            } else {
+                course.copy(
+                    colorRes = previous.colorRes,
+                    isCustomTime = previous.isCustomTime,
+                    customStartTime = previous.customStartTime,
+                    customEndTime = previous.customEndTime,
+                    note = previous.note,
+                    weekNotes = previous.weekNotes,
+                )
+            }
+        }
+        return manual + synced
+    }
+
+    private fun Course.slotKey(): String =
+        listOf(name.trim(), dayOfWeek, startSection, endSection, startWeek, endWeek).joinToString("|")
+}

@@ -141,6 +141,8 @@ internal fun CourseInfoCard(
     compactContentAlignment: CardContentAlignment = CardContentAlignment.CENTER_CENTER,
     /** 非空时按日程展示：徽标换日期、备注只一份、不灰化。[course] 仅作版式与配色载体。 */
     agenda: AgendaItem? = null,
+    /** 形变时单独缩放内容，不影响卡面、玻璃和贴边色条。 */
+    contentModifier: Modifier = Modifier,
 ) {
     // 日程没有周次：永远按本周生效画，避免走进灰化分支
     val isCurrentWeek = agenda != null || course.isActiveInWeek(viewingWeek)
@@ -263,8 +265,9 @@ internal fun CourseInfoCard(
     } else {
         Color(0xFF757575).copy(alpha = 0.22f)
     }
-    // 左边缘实色竖条：按卡片轮廓裁切、贴边且只做绘制不占布局，用日程自己的色不叠 alpha
-    val barColor = if (agenda != null) courseColors.tint else null
+    // 普通日程保留贴边色条，考试由独立票签标识。
+    val isExam = agenda?.exam != null
+    val barColor = if (agenda != null && !isExam) courseColors.tint else null
     val barDensity = LocalDensity.current
     // 先按圆角裁一层：溢出的部分被吃掉，看着就是贴着左边缘的一条直边
     fun leftBar(widthDp: Float): Modifier {
@@ -326,7 +329,7 @@ internal fun CourseInfoCard(
         onClick = onClick,
     ) {
         if (compact) {
-            Box(modifier = Modifier.fillMaxSize().then(compactBar)) {
+            Box(modifier = Modifier.fillMaxSize().then(compactBar).then(contentModifier)) {
                 OverlapCompactContent(
                     course = course,
                     // 与课表卡片同一套卡面对比色：有玻璃时提亮、降饱和（courseCardTextColor），
@@ -337,10 +340,11 @@ internal fun CourseInfoCard(
                         else -> inactiveColor.copy(alpha = 0.55f)
                     },
                     alignment = compactContentAlignment,
+                    isExam = isExam,
                 )
             }
         } else {
-            Column(modifier = denseBar) {
+            Column(modifier = denseBar.then(contentModifier)) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -355,6 +359,10 @@ internal fun CourseInfoCard(
                         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                             val badgeMaxWidth = maxWidth * 0.5f
                             Row(verticalAlignment = Alignment.CenterVertically) {
+                                if (isExam) {
+                                    ExamTicket(tint = courseColors.tint)
+                                    Spacer(Modifier.width(8.dp))
+                                }
                                 Text(
                                     text = course.name,
                                     modifier = Modifier.weight(1f),
@@ -429,6 +437,7 @@ private fun BoxScope.OverlapCompactContent(
     course: Course,
     accent: Color,
     alignment: CardContentAlignment,
+    isExam: Boolean,
 ) {
     val textAlign = when (alignment) {
         CardContentAlignment.TOP_START,
@@ -464,6 +473,10 @@ private fun BoxScope.OverlapCompactContent(
             ),
         horizontalAlignment = horizontalAlignment,
     ) {
+        if (isExam) {
+            ExamTicket(tint = accent, compact = true)
+            Spacer(Modifier.height(4.dp))
+        }
         Text(
             text = course.name,
             fontSize = 16.sp,

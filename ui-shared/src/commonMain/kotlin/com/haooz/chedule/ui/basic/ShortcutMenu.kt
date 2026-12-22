@@ -19,16 +19,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -42,9 +36,8 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.haooz.chedule.ui.components.GlassDragStretchRatio
-import com.haooz.chedule.ui.components.GlassDragTranslationDamping
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.softglass.GlassEnvironment
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.chedule.ui.glass.ScheduleSoftGlassStyle
@@ -54,6 +47,8 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.backdrop.drawBackdrop
 import com.haooz.softglass.backdrop.effects.blur
 import com.haooz.softglass.backdrop.effects.runtimeShaderEffect
+import com.haooz.softglass.backdrop.shadow.glassShadow
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.launch
 import com.haooz.nexioui.dropdown.DragSelectAxis
@@ -63,7 +58,6 @@ import com.haooz.nexioui.dropdown.computeDragTransform
 import com.haooz.nexioui.dropdown.dropdownPanelDragSelect
 import com.haooz.nexioui.dropdown.dropdownPanelEntry
 import com.haooz.nexioui.dropdown.dropdownPanelSlidingMask
-import com.haooz.nexioui.internal.drawBlurredPathShadow
 import com.haooz.nexioui.theme.NexioTheme
 
 private val MenuEnterEasing = CubicBezierEasing(0.3f, 1.25f, 0.32f, 1f)
@@ -97,7 +91,6 @@ fun ShortcutMenu(
     val density = LocalDensity.current
     val windowInfo = LocalWindowInfo.current
     val containerWidthPx = windowInfo.containerSize.width
-
     val containerColor =
         if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainer
             .copy(alpha = com.haooz.chedule.ui.utils.AppMaterialSettings.solidSurfaceAlpha(if (isLightTheme) 0.6f else 0.54f))
@@ -140,10 +133,9 @@ fun ShortcutMenu(
     val surfaceOnDraw: DrawScope.() -> Unit = remember(containerColor) {
         { drawRect(containerColor) }
     }
-
     val scale = remember { Animatable(0f) }
     val alpha = remember { Animatable(0f) }
-
+    var mounted by remember { mutableStateOf(show) }
     val hapticFeedback = LocalHapticFeedback.current
     // 跟手滑选：横排按 X 轴命中，与下拉菜单共用同一套状态 / 遮罩 / 手势
     // （DropdownPanelDragSelect：按下命中 → 逐帧改命中 → 松手执行）
@@ -158,6 +150,7 @@ fun ShortcutMenu(
         InteractiveHighlight(
             animationScope = dragScope,
             isDark = { GlassEnvironment.isDark },
+            useGlassLight = { com.haooz.chedule.ui.utils.AppMaterialSettings.glassEffectsEnabled() },
         )
     }
 
@@ -176,9 +169,9 @@ fun ShortcutMenu(
     val shiftLeftPx = if (shouldShiftLeft) {
         (menuPositionX + menuWidth - shadowPadPx - shiftTarget).coerceAtLeast(0f)
     } else 0f
-
     LaunchedEffect(show) {
         if (show) {
+            mounted = true
             launch {
                 scale.animateTo(1f, tween(420, easing = MenuEnterEasing))
             }
@@ -189,39 +182,32 @@ fun ShortcutMenu(
             launch {
                 scale.animateTo(0.24f, tween(240, easing = MenuExitEasing))
             }
-            launch {
-                alpha.animateTo(0f, tween(120))
-            }
+            alpha.animateTo(0f, tween(120))
+            mounted = false
         }
     }
-
-    if (alpha.value <= 0f && !show) return
-
+    if (!mounted && !show) return
     val itemWidth = 58.dp
     val itemHeight = 45.dp
     val contentPadding = 6.dp
     val itemShape = remember { ContinuousRoundedRectangle(14.dp) }
-
-    Box(
-        modifier = modifier
+    ProvideGlassPressLight(interactiveHighlight) {
+        Box(
+            modifier = modifier
             .wrapContentSize()
             .onGloballyPositioned { coordinates ->
                 onMeasuredSize(coordinates.size.width, coordinates.size.height)
                 menuWidth = coordinates.size.width
                 menuPositionX = coordinates.positionInWindow().x
             }
-            .graphicsLayer {
+                .glassTransform {
                 val drag = computeDragTransform(
                     width = size.width,
                     height = size.height,
                     fraction = 1f,
                     pressProgress = interactiveHighlight.pressProgress,
                     offset = interactiveHighlight.offset,
-                    density = this,
                     shapeAspectRatio = 1f,
-                    stretchRatio = GlassDragStretchRatio,
-                    translationDamping = GlassDragTranslationDamping,
-                    pressScaleDp = 2f,
                 )
                 // 拉伸交给 drawBackdrop 的 layerBlock（源库采样时自动逆缩放），这里只留进场缩放
                 scaleX = scale.value
@@ -236,29 +222,15 @@ fun ShortcutMenu(
                 translationY = drag.translationY
                 clip = false
             }
-            .drawBehind {
-                val blurRadius = 16f * density.density
-                val cornerRadiusPx = 20f * density.density
-                // 跨平台阴影：compose Path + miuix expect/actual（原为 Paint+BlurMaskFilter+"#0A000000"）
-                val path = Path().apply {
-                    addRoundRect(
-                        RoundRect(
-                            rect = Rect(
-                                ShortcutMenuShadowPadding.toPx(),
-                                ShortcutMenuShadowPadding.toPx(),
-                                size.width - ShortcutMenuShadowPadding.toPx(),
-                                size.height - ShortcutMenuShadowPadding.toPx(),
-                            ),
-                            cornerRadius = CornerRadius(cornerRadiusPx, cornerRadiusPx),
-                        ),
-                    )
-                }
-                drawBlurredPathShadow(
-                    path = path,
-                    color = Color(0x0A000000),
-                    blurRadius = blurRadius,
-                )
-            }
+            .glassShadow(
+                binding = null,
+                glassShape = shortcutShapeBlock,
+                radius = 24.dp,
+                color = Color.Black.copy(alpha = 0.1f),
+                offset = androidx.compose.ui.unit.DpOffset.Zero,
+                inset = ShortcutMenuShadowPadding,
+                padding = 36.dp,
+            )
     ) {
         Box(
             modifier = Modifier
@@ -290,17 +262,14 @@ fun ShortcutMenu(
                             fraction = 1f,
                             pressProgress = interactiveHighlight.pressProgress,
                             offset = interactiveHighlight.offset,
-                            density = this,
                             shapeAspectRatio = 1f,
-                            stretchRatio = GlassDragStretchRatio,
-                            translationDamping = GlassDragTranslationDamping,
-                            pressScaleDp = 2f,
                         )
                         scaleX = drag.scaleX
                         scaleY = drag.scaleY
                     },
                     // 柔光自己画玻璃色与方向光，再叠容器色会把折射盖住
                     onDrawSurface = if (glassEffectsOn) null else surfaceOnDraw,
+                    melt = false,
                 )
                 .clip(ContinuousRoundedRectangle(18.dp))
                 .then(interactiveHighlight.modifier)
@@ -347,6 +316,7 @@ fun ShortcutMenu(
                     }
                 }
             }
+        }
         }
     }
 }

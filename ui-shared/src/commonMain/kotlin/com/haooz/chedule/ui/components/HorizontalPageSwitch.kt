@@ -8,11 +8,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,7 +58,7 @@ class NestedHorizontalPagerBoundsState {
 val LocalNestedHorizontalPagerBounds = compositionLocalOf { NestedHorizontalPagerBoundsState() }
 
 /** 新页组合摊开的帧数：骨架之外的分批次数。 */
-internal const val PageMountStages = 3
+internal const val PageMountStages = 4
 
 /**
  * 横向平铺 [pageCount] 页；切页只做位移，窗口内页常驻。
@@ -359,10 +361,21 @@ private fun Pages(
     windowAnchor: (() -> Int)?,
     content: @Composable (Int) -> Unit,
 ) {
-    // 自定义锚点时不要读 currentPage：窗口随锚点单独推进，翻页中途不换窗
     val lastPage = (pageCount - 1).coerceAtLeast(0)
-    val anchor = (if (windowAnchor != null) windowAnchor() else state.currentPage)
-        .coerceIn(0, lastPage)
+    // 单次翻页保留原窗口。连翻或借位交接跨出窗口时，同一帧就得补齐可见页，不能等协程追上。
+    val anchor by remember(state, windowAnchor, beyond, lastPage) {
+        derivedStateOf {
+            val preferred = windowAnchor?.invoke()
+            val center = if (preferred == null || beyond == 0) {
+                state.currentPage
+            } else {
+                val delta = state.visual - preferred
+                // 连翻时按跨过的整页数推进，不在第二天过半时又挂一个邻页。
+                if (abs(delta) <= beyond) preferred else preferred + delta.toInt()
+            }
+            center.coerceIn(0, lastPage)
+        }
+    }
     val first = (anchor - beyond).coerceAtLeast(0)
     val lastVisible = (anchor + beyond).coerceAtMost(lastPage)
     Layout(
@@ -370,19 +383,8 @@ private fun Pages(
             for (index in first..lastVisible) {
                 // key 用绝对页号
                 key(index) {
-                    // 首次入窗时离锚点 >= 2 的页一定在屏外，分帧组合，避免整页挤进一帧
-                    val staged = remember { abs(index - anchor) >= 2 }
-                    // 屏外的邻页只占着窗外的位置：不挡绘制的话，滚动时它也跟着整窗重画、
-                    // 里面的采样层也跟着重录，付的是没有像素回报的整页成本。
-                    // 判定在 draw 阶段做，滑动中两页重叠的那段时间照常画。
-                    val offscreen: () -> Boolean = {
-                        val gap = index - state.visual
-                        gap <= -1f || gap >= 1f
-                    }
-                    // 一页 = 一个 measurable
-                    Box(Modifier.fillMaxSize().skipDrawWhen(offscreen)) {
-                        if (staged) StagedPageMount { content(index) } else content(index)
-                    }
+                    // 独立 composable：锚点移位时已挂着的页参数不变，可跳过、不跟着重组
+                    PageSlot(state = state, index = index, content = content)
                 }
             }
         },
@@ -408,6 +410,41 @@ private fun Pages(
             }
         }
     }
+}
+
+/** 单页槽位：只决定首帧分帧与否和屏外跳过绘制，锚点变化不使其重组。 */
+@Composable
+private fun PageSlot(
+    state: PageSwitchState,
+    index: Int,
+    content: @Composable (Int) -> Unit,
+) {
+    // 首次入窗且在屏外（含锚点移位补挂的邻页）：分帧组合，避免整页挤进一帧；
+    // 不观察 state.visual，避免订阅位置导致每帧重组
+    val staged = remember {
+        Snapshot.withoutReadObservation { abs(index - state.visual) >= 1f }
+    }
+    // 只在进出视口时使绘制失效，连续位移交给父图层；否则邻页的采样层也会跟着重录。
+    val offscreen by remember(state, index) {
+        derivedStateOf { abs(index - state.visual) >= 1f }
+    }
+    // 一页 = 一个 measurable
+    Box(Modifier.fillMaxSize().skipDrawWhen { offscreen }) {
+        if (staged) StagedPageMount { content(index) } else content(index)
+    }
+}
+
+/** 屏外预挂页分批放行：不在 [StagedPageMount] 时钟里（正常页）立即组合。 */
+@Composable
+internal fun PageMountGate(threshold: Int, content: @Composable () -> Unit) {
+    val stage = LocalPageMountStage.current
+    if (stage != null) {
+        val released by remember(stage, threshold) {
+            derivedStateOf { stage.value >= threshold }
+        }
+        if (!released) return
+    }
+    content()
 }
 
 /**

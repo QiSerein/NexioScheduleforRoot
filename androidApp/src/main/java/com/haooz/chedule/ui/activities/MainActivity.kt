@@ -44,6 +44,7 @@ import com.haooz.chedule.data.platform.PrivacyConsent
 import com.haooz.chedule.data.platform.StatsReporter
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.storage.AppStorage
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.ImportStr
 import com.haooz.chedule.reminder.ClassDndHelper
@@ -60,12 +61,14 @@ import com.haooz.chedule.ui.navigation.AppRouteContent
 import com.haooz.chedule.ui.navigation.LocalAppRouter
 import com.haooz.chedule.ui.navigation.MainLayerTransition
 import com.haooz.chedule.ui.navigation.rememberAppRouter
+import com.haooz.chedule.ui.web.rememberAndroidWebHost
 import com.haooz.chedule.ui.navigation.rememberNavTransitionState
 import com.haooz.chedule.ui.screens.AndroidSettingsPane
 import com.haooz.chedule.ui.screens.FireworksOverlay
 import com.haooz.chedule.ui.screens.WeatherBootstrap
 import com.haooz.chedule.ui.screens.rememberWeather
 import com.haooz.chedule.ui.theme.CourseScheduleTheme
+import com.haooz.chedule.ui.utils.AndroidScheduleFileController
 import com.haooz.chedule.ui.utils.AndroidUpdateController
 import com.haooz.chedule.ui.utils.ApiCompat
 import com.haooz.chedule.ui.utils.applyThemeAwareSystemBars
@@ -84,7 +87,7 @@ class MainActivity : ComponentActivity() {
         const val EXTRA_MAIN_TAB = "extra_main_tab"
 
         fun setTaskExcludedFromRecents(context: Context, hidden: Boolean) {
-            runCatching {
+            ignoreFailure {
                 val manager = context.getSystemService(ActivityManager::class.java)
                 val appTask = manager.appTasks.firstOrNull { task ->
                     task.taskInfo?.baseIntent?.component?.packageName == context.packageName
@@ -439,7 +442,7 @@ internal fun decodeWallpaperSampled(
         }
     } catch (_: Exception) { } finally {
         // 成功/失败都删，避免 cacheDir 残留 wallpaper_pick_*.img
-        runCatching { cacheFile.delete() }
+        ignoreFailure { cacheFile.delete() }
     }
     return null
 }
@@ -452,7 +455,7 @@ internal fun decodeWallpaperSampled(
  * 共享层快照回收回调落到 Android Bitmap.recycle()；isRecycled 检查在此做，共享层只决定该不该回收。
  */
 private val SharedBitmapRecycler: (ImageBitmap) -> Unit = { image ->
-    runCatching {
+    ignoreFailure {
         val bmp = image.asAndroidBitmap()
         if (!bmp.isRecycled) bmp.recycle()
     }
@@ -506,6 +509,8 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
             activity?.syncSystemBars(statusDark, navDark)
         },
         onHolidayDataChanged = { CourseReminderHelper.onHolidayDataChanged(context) },
+        webHostFactory = { config, events -> rememberAndroidWebHost(config, events) },
+        scheduleFileController = remember { AndroidScheduleFileController(context) },
         onPickWallpaperImage = { onPicked ->
             pendingWallpaperPicked = onPicked
             wallpaperPickerLauncher.launch(
@@ -566,10 +571,7 @@ fun AndroidCourseScheduleApp(privacyConsented: Boolean) {
                 hasLocationPermission = hasLocationPermission,
                 onRequestLocation = requestLocation,
                 courses = d.courses,
-                tomorrowCourses = d.tomorrowCourses,
                 sectionTimes = d.sectionTimes,
-                morningSections = d.morningSections,
-                afternoonSections = d.afternoonSections,
                 showClassroom = d.showClassroom,
                 showTeacher = d.showTeacher,
                 surfaceOpacity = d.surfaceOpacity,

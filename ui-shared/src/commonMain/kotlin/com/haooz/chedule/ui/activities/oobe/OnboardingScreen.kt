@@ -43,6 +43,7 @@ import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -118,7 +119,6 @@ import kotlin.math.roundToInt
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.checkbox.Checkbox
 import com.haooz.nexioui.checkbox.CheckboxDefaults
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
@@ -299,6 +299,7 @@ internal fun OnboardingLanguageScreen(
 
 /**
  * 设置页：协议与声明 → 基础设置 → 完成页；页内切换与平板主 tab 同套参数（新旧两页交叉缩放、淡变、模糊）。
+ * @param finishing 退场期间冻结完成页光场和玻璃采样
  * @param onFinishRequest 点击「开始使用」，退场动画由宿主统一处理
  * @param onReachedFinishPage 完成页入场结束后回调，宿主据此开始加载主界面
  * @param settled 形变是否已落定；落定前底部按钮不可点
@@ -309,6 +310,7 @@ internal fun OnboardingLanguageScreen(
 internal fun OnboardingSetupScreen(
     state: OobeSetupState,
     onBack: () -> Unit,
+    finishing: Boolean,
     onFinishRequest: () -> Unit,
     onReachedFinishPage: () -> Unit = {},
     settled: Boolean = true,
@@ -334,16 +336,20 @@ internal fun OnboardingSetupScreen(
         fromStep = shownStep
         shownStep = stepIndex
     }
+    val shown = steps[shownStep.coerceIn(0, lastStep)]
+    val finishIncoming = shown.kind == OobeKind.Finish
     LaunchedEffect(stepProgress) {
         stepProgress.animateTo(
             1f,
             tween(TabletTabTransitionSpec.DURATION_MS, easing = FastOutSlowInEasing),
         )
         fromStep = -1
+        if (finishIncoming) {
+            // 先让完成页落定、撤掉旧页，再把下一帧交给主页预加载。
+            withFrameNanos { }
+            onReachedFinishPage()
+        }
     }
-
-    val shown = steps[shownStep.coerceIn(0, lastStep)]
-    val finishIncoming = shown.kind == OobeKind.Finish
 
     val blurSupported = remember { isRenderEffectSupported() }
 
@@ -355,14 +361,6 @@ internal fun OnboardingSetupScreen(
         animationSpec = tween(320),
         label = "oobePrimaryButtonAlpha",
     )
-
-    // 完成页入场结束再通知宿主加载主界面，避免两套动画抢同一段帧
-    LaunchedEffect(current.kind) {
-        if (current.kind == OobeKind.Finish) {
-            delay(FINISH_ANNOUNCE_DELAY_MILLIS.toLong().milliseconds)
-            onReachedFinishPage()
-        }
-    }
 
     // 隐私政策在本层内就地展开，不走宿主路由，避免返回键被两处处理。
     var policyPresent by remember { mutableStateOf(false) }
@@ -397,8 +395,9 @@ internal fun OnboardingSetupScreen(
     }
 
     NavigationBackHandlerFor(
-        enabled = !policyOpen && current.kind != OobeKind.Finish && state.step > 0,
-        onBackCompleted = { state.step-- },
+        // 退场期间吞掉返回，避免下层的卡片收起动画同时启动。
+        enabled = !policyOpen && (finishing || (current.kind != OobeKind.Finish && state.step > 0)),
+        onBackCompleted = { if (!finishing) state.step-- },
         onBackCancelled = {},
     )
     NavigationBackHandlerFor(
@@ -479,7 +478,8 @@ internal fun OnboardingSetupScreen(
                         .layerBackdrop(
                             dropdownBackdrop,
                             recordKey = dropdownRecordKey,
-                            mustRecord = dropdownMustRecord,
+                            // 退场只变换外层；光场已经冻结，无需继续强制录制整屏。
+                            mustRecord = if (finishing) null else dropdownMustRecord,
                         ),
                 ) {
                     // 实色垫底：底部玻璃按钮采样的是这一层，整层透明会让它采到空气、
@@ -522,6 +522,7 @@ internal fun OnboardingSetupScreen(
                             HyperOSWelcomeBackdrop(
                                 state = finishGlowState,
                                 modifier = Modifier.fillMaxSize(),
+                                frozen = finishing,
                             )
                         }
                         OobeFinishHero(
@@ -668,9 +669,6 @@ internal fun OnboardingSetupScreen(
     }
 }
 
-/** 完成页入场到「通知宿主加载主界面」之间的等待（毫秒）。 */
-private const val FINISH_ANNOUNCE_DELAY_MILLIS = 420
-
 /** 应用内《隐私政策》全文页，盖在引导之上；返回只关这一层。 */
 @Composable
 private fun PolicyOverlay(onClose: () -> Unit) {
@@ -708,6 +706,8 @@ private fun OobeStepPage(
     playLottie: Boolean,
     onOpenPrivacyPolicy: () -> Unit,
 ) {
+    // 完成页由光场和说明文字单独绘制，不给空正文挂全屏缩放、模糊层。
+    if (step.kind == OobeKind.Finish) return
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -775,18 +775,15 @@ private fun OobeFinishHero(
     progress: () -> Float,
     modifier: Modifier = Modifier,
 ) {
-    BoxWithConstraints(
-        modifier = modifier
-            .fillMaxSize()
-            // 进度只在绘制阶段读，淡入不触发重组
-            .graphicsLayer { alpha = progress() },
-    ) {
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         Text(
             text = desc(),
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .padding(top = maxHeight * 0.41f + 13.dp + 74.dp)
-                .padding(horizontal = oobeHorizontalPadding(32.dp)),
+                .padding(horizontal = oobeHorizontalPadding(32.dp))
+                // 淡入层只包文字，不为一行说明合成整屏。
+                .graphicsLayer { alpha = progress() },
             fontSize = 14.sp,
             lineHeight = 20.sp,
             textAlign = TextAlign.Center,
@@ -807,15 +804,13 @@ private fun BasicSettingsCard(
     backdrop: GlassBackdrop,
 ) {
     val appPrefs = remember { AppStorage.store(PREFS_APP) }
-    // 与设置页同一套：容器透明，玻璃底交给采样层
-    val glassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
-    // 与设置页同口径：玻璃能力不完整（Android < 33）时档位锁进无材质
-    val materialLocked = !AppMaterialSettings.isGlassCapable()
-    val effectiveMaterialLevel =
-        if (materialLocked) AppMaterialSettings.NONE else state.materialLevel
+    val softTierAvailable = AppMaterialSettings.isGlassCapable()
+    val materialLocked = !AppMaterialSettings.isMaterialSelectable()
+    val effectiveMaterialLevel = when {
+        materialLocked -> AppMaterialSettings.NONE
+        AppMaterialSettings.isLevelCapable(state.materialLevel) -> state.materialLevel
+        else -> AppMaterialSettings.level
+    }
 
     Column(modifier = Modifier.fillMaxWidth()) {
         Card(modifier = Modifier.fillMaxWidth()) {
@@ -852,9 +847,9 @@ private fun BasicSettingsCard(
                             )
                         )
                     } else {
-                        // 与设置页同构：玻璃两档收进二级，平衡 / 无材质直接平铺
-                        listOf(
-                            DropdownItem(
+                        // 与设置页同构：玻璃两档收进二级（缺着色时不出现），平衡 / 无材质直接平铺
+                        listOfNotNull(
+                            if (softTierAvailable) DropdownItem(
                                 text = PreferenceStr.glassTexture(),
                                 summary = listOf(
                                     AppMaterialSettings.BEST,
@@ -871,7 +866,7 @@ private fun BasicSettingsCard(
                                         onClick = { selectAppMaterial(value) },
                                     )
                                 },
-                            ),
+                            ) else null,
                             DropdownItem(
                                 text = AppMaterialSettings.labelOf(AppMaterialSettings.BALANCED),
                                 selected = effectiveMaterialLevel == AppMaterialSettings.BALANCED,
@@ -887,13 +882,16 @@ private fun BasicSettingsCard(
                 )
                 OptionDropdownMenu(
                     title = PreferenceStr.appMaterialEffect(),
-                    // summary 为空时自动显示当前选中档位；锁定态给出原因
-                    summary = if (materialLocked) PreferenceStr.materialLockedSummary() else null,
+                    // summary 为空时自动显示当前选中档位；锁定 / 仅磨砂可用时给出原因
+                    summary = when {
+                        materialLocked -> PreferenceStr.materialLockedSummary()
+                        !softTierAvailable -> PreferenceStr.materialFrostedOnlySummary()
+                        else -> null
+                    },
                     entry = appMaterialEntry,
                     collapseOnSelection = true,
                     renderInRootScaffold = false,
                     liquidGlassBackdrop = backdrop,
-                    dropdownColors = glassDropdownColors,
                 )
             }
             OptionDropdownMenu(
@@ -916,7 +914,6 @@ private fun BasicSettingsCard(
                 collapseOnSelection = true,
                 renderInRootScaffold = false,
                 liquidGlassBackdrop = backdrop,
-                dropdownColors = glassDropdownColors,
             )
             OptionDropdownMenu(
                 title = PreferenceStr.defaultHomepage(),
@@ -938,7 +935,6 @@ private fun BasicSettingsCard(
                 collapseOnSelection = true,
                 renderInRootScaffold = false,
                 liquidGlassBackdrop = backdrop,
-                dropdownColors = glassDropdownColors,
             )
             // 只有 Android 有系统返回手势的进度源，其它宿主拨了也没有动画
             if (isAndroidPlatform) {
@@ -1307,7 +1303,8 @@ internal fun HyperLottie(
         // 返回再进来要重播，不能接着上次停下的末帧
         restartOnPlay = true,
         iterations = 1,
-        useCompositionFrameRate = true,
+        // 素材是 60fps：按合成帧率走会在 90/120Hz 屏上卡成 60 帧，关掉后按屏幕刷新率逐帧插值
+        useCompositionFrameRate = false,
         // 动画里的图层会画到合成边界之外，默认会被裁掉
         clipToCompositionBounds = false,
     )

@@ -2,7 +2,6 @@ package com.haooz.chedule.ui.activities.classschedule
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -12,6 +11,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -30,7 +31,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +56,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextAlign
@@ -60,12 +64,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.appearance.CardContentAlignment
 import com.haooz.chedule.data.appearance.CardTextColor
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.i18n.SchedStr
+import com.haooz.chedule.ui.components.CompactExamTicketHeight
+import com.haooz.chedule.ui.components.ExamTicket
 import com.haooz.chedule.ui.components.LocalGlassRedrawSignal
 import com.haooz.chedule.ui.components.SoftGlassSurface
 import com.haooz.chedule.ui.components.rememberScheduleRevealState
@@ -81,19 +88,22 @@ import com.haooz.chedule.ui.utils.courseCardNoneTierBacking
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.rememberCourseCardCapture
 import com.haooz.nexioui.material.LocalMaterialNoneEnabled
+import com.haooz.nexioui.pressfeedback.DefaultSinkScale
+import com.haooz.nexioui.pressfeedback.DefaultSinkSpec
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.softglass.glass.SoftGlassStyle
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.time.Duration.Companion.milliseconds
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 
-// ── 公共类型与 CompositionLocal ─────────────────────────────────────────────
+// ── 跨卡共享状态 ────────────────────────────────────────────────────────────
 
 /** 落地冲击波：中心坐标 + token，触发周围课程卡涟漪。 */
 data class LandRippleSpec(
@@ -103,7 +113,7 @@ data class LandRippleSpec(
 
 val LocalLandRipple = compositionLocalOf { LandRippleSpec() }
 
-/** 正在上课的课程 id 稳定容器：写 [ids] 只让读过的卡片重组。 */
+/** 正在上课的课程 id 稳定容器：写 [ids] 只让读过它的卡片重组。 */
 @Stable
 class OngoingCourseIdsState {
     var ids: Set<String> by mutableStateOf(emptySet())
@@ -120,7 +130,10 @@ val LocalOngoingCourseIds = compositionLocalOf { DefaultOngoingCourseIds }
 /** 落点收尾后要「入场强调」的课程 id；provider lambda 让每张卡只在自己的作用域读，避免整页重组。 */
 val LocalEnterEmphasisCourseIds = compositionLocalOf<() -> Set<String>> { { emptySet() } }
 
-// ── 常量 ────────────────────────────────────────────────────────────────────
+/** 页面级共享的文本测量器：卡片不必各自持有实例，排版缓存只留一份。未提供时退回卡片自持。 */
+val LocalCardTextMeasurer = staticCompositionLocalOf<TextMeasurer?> { null }
+
+// ── 版式常量 ────────────────────────────────────────────────────────────────
 
 /** 正在上课描边线宽；画在卡片外沿，内缘贴卡片边界。 */
 private val OngoingOutlineWidth = 2.dp
@@ -143,6 +156,17 @@ private val ContentInfoGap = 2.dp
 /** 文字区与时间胶囊之间的间隙：胶囊已占掉边缘间距，这里只留一点呼吸。 */
 private val CapsuleTextGap = 2.dp
 
+private val CapsulePaddingV = 1.dp
+private val ExamTextPaddingV = 1.dp
+private val InlineTicketMaxWidth = 42.dp
+
+private val CourseNameFontSize = 12.7.sp
+private val CourseNameLineHeight = 14.2.sp
+private val CourseInfoFontSize = 11.sp
+private val CourseInfoLineHeight = 12.sp
+
+private fun capsuleLineHeight(fontSizeSp: Float) = (fontSizeSp * 1.2f).sp
+
 /** 卡面内角标/胶囊到卡片边缘的边距（手机 / 平板）。 */
 private val CardEdgePaddingPhone = 4.dp
 private val CardEdgePaddingTablet = 5.dp
@@ -154,6 +178,14 @@ private fun cardEdgePadding(isTablet: Boolean) =
 
 /** 课表课程卡：有玻璃采样源走分层表面，否则纯色；无材质档不挂玻璃节点。[CourseCardInnerInset] 是卡面相对布局框的 2dp 内缩，落点换算中心坐标时要扣。 */
 internal val CourseCardInnerInset = 2.dp
+
+/** 恰好容下一行课名的卡高：一行课名行高 + 上下留白 + 卡面内缩，随文字缩放与密度实测，不硬编码。 */
+@Composable
+internal fun courseCardOneLineHeightDp(cardTextScale: Float): Float {
+    val scale = cardTextScale.coerceIn(0.5f, 2.0f)
+    val nameLineH = with(LocalDensity.current) { (CourseNameLineHeight * scale).toDp().value }
+    return nameLineH + ContentPaddingV.value * 2 + CourseCardInnerInset.value * 2
+}
 
 @Composable
 fun CourseCard(
@@ -189,9 +221,11 @@ fun CourseCard(
     tintOverride: Color? = null,
     /** 卡片左内缘实色竖条颜色；null = 不画。用卡色本身，不叠 alpha。 */
     leftBarColor: Color? = null,
+    /** 由原始日程判定，不从科目名或座位号猜测。 */
+    isExam: Boolean = false,
     /**
-     * 时间轴视图传卡片真实起止分钟：非 null 时顶部/底部时间角标始终显示。
-     * null 时只有自定义时间课显示自己的起止时间。
+     * 时间轴传入真实起止分钟；未传时只有自定义时间课显示起止时间。
+     * 短考试若放不下科目和票签，会成对收起时间角标。
      */
     timeStartMinute: Int? = null,
     timeEndMinute: Int? = null,
@@ -216,36 +250,42 @@ fun CourseCard(
     val cardHeight = (customCardHeightDp ?: (sectionCount * cardHeightPerSection)).dp
     val glassSourceReady = softGlassSurface != null || (glassBackdrop != null && glassStyle != null)
     val materialsEnabled = !LocalMaterialNoneEnabled.current
-    val layeredSurface = glassSourceReady
     val cornerRadius = if (isTablet) cardCornerRadius * 1.3f else cardCornerRadius
     val glassRedraw = LocalGlassRedrawSignal.current
 
+    // 动画量惰性持有：静止卡不实例化
     val anims = remember { CardAnims() }
     var rippleAnimating by remember { mutableStateOf(false) }
+    var enterAnimating by remember { mutableStateOf(false) }
+
+    // 静止位姿坐标挂在外侧；root 位置按需换算，避免每帧 layout 回写
     val cardBoundsPx = remember { FloatArray(4) }
     val cardCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    // 静止位姿挂在变换层外侧，不含按压/涟漪缩放：展开起点、长按锚点、截图矩形都用它
     val restCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
-    val refreshCardBounds = {
-        val coords = restCoords[0] ?: cardCoords[0]
-        if (coords != null && coords.isAttached) {
-            val center = coords.localToRoot(Offset(coords.size.width / 2f, coords.size.height / 2f))
-            cardBoundsPx[0] = center.x
-            cardBoundsPx[1] = center.y
-            cardBoundsPx[2] = coords.size.width.toFloat()
-            cardBoundsPx[3] = coords.size.height.toFloat()
+    val refreshCardBounds = remember {
+        {
+            val coords = restCoords[0] ?: cardCoords[0]
+            if (coords != null && coords.isAttached) {
+                val center = coords.localToRoot(Offset(coords.size.width / 2f, coords.size.height / 2f))
+                cardBoundsPx[0] = center.x
+                cardBoundsPx[1] = center.y
+                cardBoundsPx[2] = coords.size.width.toFloat()
+                cardBoundsPx[3] = coords.size.height.toFloat()
+            }
         }
     }
 
     var sinkPressed by remember { mutableStateOf(false) }
     var sinkActive by remember { mutableStateOf(false) }
+    // 轻点后的按压兜底任务：同一次按压只留一个，避免旧任务把新按压复位
+    val pressHoldJob = remember { arrayOfNulls<Job>(1) }
     LaunchedEffect(sinkPressed) {
         // 初始帧即静止态，跳过空动画
         if (!sinkPressed && !sinkActive) return@LaunchedEffect
         sinkActive = true
         anims.sinkScale.animateTo(
-            targetValue = if (sinkPressed) 0.94f else 1f,
-            animationSpec = spring(dampingRatio = 0.8f, stiffness = 600f),
+            targetValue = if (sinkPressed) DefaultSinkScale else 1f,
+            animationSpec = DefaultSinkSpec,
         )
         if (!sinkPressed) sinkActive = false
     }
@@ -263,7 +303,6 @@ fun CourseCard(
     val enterEmphasis by remember(course.id, enterEmphasisProvider) {
         derivedStateOf { course.id in enterEmphasisProvider() }
     }
-    var enterAnimating by remember { mutableStateOf(false) }
     LaunchedEffect(enterEmphasis) {
         if (enterEmphasis) {
             enterAnimating = true
@@ -308,8 +347,8 @@ fun CourseCard(
         }
     }
 
-    val baseCourseColors = rememberCourseColors(course, isDark)
     // 只覆盖课程色层，文字色仍走同一套对比度推导
+    val baseCourseColors = rememberCourseColors(course, isDark)
     val courseColors = if (tintOverride == null) {
         baseCourseColors
     } else {
@@ -356,17 +395,13 @@ fun CourseCard(
         materialsEnabled = materialsEnabled,
         isDark = isDark,
     )
-    val cardColor = cardSurface.tint
-    val cardBacking = cardSurface.backing
-    val monetCardBackground = cardSurface.color
     val useMonet = NexioTheme.isDynamicColor
-    val inactiveColor =
-        if (useMonet) NexioTheme.colorScheme.onSurfaceVariantActions else Color(0xFF9E9E9E)
+    val inactiveColor = cardInactiveColor(useMonet)
     val textColor = remember(
         courseColors,
         useMonet,
         inactiveColor,
-        monetCardBackground,
+        cardSurface.color,
         isCurrentWeek,
         isHoliday,
         isCourseCancelled,
@@ -378,7 +413,7 @@ fun CourseCard(
             courseColors = courseColors,
             useMonet = useMonet,
             inactiveColor = inactiveColor,
-            background = monetCardBackground,
+            background = cardSurface.color,
             isCurrentWeek = isCurrentWeek,
             isHoliday = isHoliday,
             isCourseCancelled = isCourseCancelled,
@@ -407,18 +442,15 @@ fun CourseCard(
     val baseModifier = modifier
         .fillMaxWidth()
         .height(cardHeight)
-        .then(
-            if (disablePadding) Modifier else Modifier.padding(CourseCardInnerInset)
-        )
+        .then(if (disablePadding) Modifier else Modifier.padding(CourseCardInnerInset))
         .onGloballyPositioned { restCoords[0] = it }
         // 描边在变换层内侧，随缩放/alpha 一起变换
         .then(transformModifier)
         .then(ongoingOutlineModifier)
-        // 布局期只存坐标，root 位置由消费点按需 refreshCardBounds
         .onGloballyPositioned { cardCoords[0] = it }
         .courseCardCapture(capture, restCoords)
 
-    val surfaceModifier = if (layeredSurface) {
+    val surfaceModifier = if (glassSourceReady) {
         layeringSurfaceModifier(
             baseModifier = baseModifier,
             cardShape = cardShape,
@@ -436,12 +468,9 @@ fun CourseCard(
             ),
         )
     } else {
-        val filledCardColor = remember(cardBacking, cardColor) {
-            if (cardBacking != null) flattenStackedFills(cardBacking, cardColor) else cardColor
-        }
         baseModifier
             .then(if (needTransformLayer) Modifier.clip(cardShape) else Modifier)
-            .background(filledCardColor, cardShape)
+            .background(cardSurface.solidColor(), cardShape)
     }
 
     Box(
@@ -453,13 +482,16 @@ fun CourseCard(
             bounds = cardBoundsPx,
             refreshBounds = refreshCardBounds,
             scope = scope,
-            onSinkChange = { sinkPressed = it },
+            onSinkChange = { pressed ->
+                if (pressed) pressHoldJob[0]?.cancel()
+                sinkPressed = pressed
+            },
             onLongPressStart = onLongPressStart,
             // 报告含按压缩放的真实位姿，浮层首帧照此绘制；按压保持到浮层接手，超时兜底
             onClick = { anchor ->
                 val pressScale = anims.sinkScale.value * anims.rippleScale.value
-                scope.launch {
-                    delay(PressHoldFallbackMs)
+                pressHoldJob[0] = scope.launch {
+                    delay(PressHoldFallbackMs.milliseconds)
                     sinkPressed = false
                     anims.sinkScale.snapTo(1f)
                 }
@@ -472,6 +504,8 @@ fun CourseCard(
             CardContent(
                 course = course,
                 textColor = textColor,
+                isExam = isExam,
+                contentHeight = if (disablePadding) cardHeight else cardHeight - CourseCardInnerInset * 2,
                 hasMultipleCourses = hasMultipleCourses,
                 conflictCourseCount = conflictCourseCount,
                 isTablet = isTablet,
@@ -504,7 +538,7 @@ fun CourseCard(
                     },
             )
         }
-        if (layeredSurface) {
+        if (glassSourceReady) {
             // 内容单独成合成层，与玻璃采样节点的每帧失效隔离
             Box(modifier = Modifier.matchParentSize().graphicsLayer { }) {
                 this.cardContent()
@@ -534,7 +568,15 @@ internal class CourseCardSurfaceColors(
     /** 叠在玻璃之上的表面色，保留 alpha，否则会盖死玻璃。 */
     val layerColor: Color,
     val backing: Color?,
-)
+) {
+    /** 无玻璃档的最终卡面：垫底色与课程色压成一次绘制。 */
+    fun solidColor(): Color = backing?.let { flattenStackedFills(it, color) } ?: color
+}
+
+/** 非本周/停课/调休卡的中性色；莫奈档取主题，其余固定灰。 */
+@Composable
+private fun cardInactiveColor(useMonet: Boolean): Color =
+    if (useMonet) NexioTheme.colorScheme.onSurfaceVariantActions else Color(0xFF9E9E9E)
 
 /**
  * 卡面配色：本周用课程色，非本周/停课/调休用灰；有玻璃时再叠一层表面色。
@@ -556,8 +598,7 @@ internal fun rememberCourseCardSurface(
     // 玻璃底自带壁纸色会压淡课程色，有玻璃时着色放大一档
     val effectiveAlpha = (if (glassSourceReady) cardAlpha * 1.3f else cardAlpha).coerceIn(0f, 1f)
     val useMonet = NexioTheme.isDynamicColor
-    val inactiveColor =
-        if (useMonet) NexioTheme.colorScheme.onSurfaceVariantActions else Color(0xFF9E9E9E)
+    val inactiveColor = cardInactiveColor(useMonet)
     val tint = remember(
         courseTint,
         inactiveColor,
@@ -581,18 +622,17 @@ internal fun rememberCourseCardSurface(
     val color = remember(tint, backing, themeBackground, glassSourceReady, overlayColor) {
         val base = backing?.compositeOver(themeBackground) ?: themeBackground
         val surface = tint.compositeOver(base)
-        if (glassSourceReady) overlayColor.compositeOver(surface) else surface
+        // 玻璃采样源不可用（低版本安卓缺 AGSL shader）但有壁纸时表面膜仍要铺上：
+        // 否则不透明度滑杆在这些机型上只改得动特殊横带，课程卡纹丝不动
+        if (glassSourceReady || backing == null) overlayColor.compositeOver(surface) else surface
     }
     // 玻璃之上的表面色须与网格卡逐位一致：保留 alpha，把两层压成一层
     val layerColor = remember(overlayColor, tint, glassSourceReady) {
         if (glassSourceReady) flattenStackedFills(overlayColor, tint) else tint
     }
-    return CourseCardSurfaceColors(
-        tint = tint,
-        color = color,
-        layerColor = layerColor,
-        backing = backing,
-    )
+    return remember(tint, color, layerColor, backing) {
+        CourseCardSurfaceColors(tint = tint, color = color, layerColor = layerColor, backing = backing)
+    }
 }
 
 /** 分层表面：垫底纯色 → 柔光玻璃 → 表面色，顺序不可对调。 */
@@ -681,6 +721,7 @@ internal fun flattenStackedFills(bottom: Color, top: Color): Color {
  * 课程卡手势：只判定轻点/长按，并把长按后的指针登记给页面级 tracker。
  * 不消费按下事件，避免挡住页内滚动；拖动位移由 tracker 接管。
  */
+@Composable
 private fun Modifier.courseCardGesture(
     course: Course,
     touchState: ScheduleTouchState?,
@@ -693,56 +734,66 @@ private fun Modifier.courseCardGesture(
     onSinkChange: (Boolean) -> Unit,
     onLongPressStart: (Float, Float, Float, Float) -> Unit,
     onClick: (Rect) -> Unit,
-): Modifier = pointerInput(course) {
-    awaitEachGesture {
-        val down = awaitFirstDown(requireUnconsumed = false)
-        onSinkChange(true)
-        val slop = viewConfiguration.touchSlop
-        val horizontalSlop = 5.dp.toPx()
-        val downRoot = rootOf(coordinates, down.position)
-        var settled = false
-        var tap = false
+): Modifier {
+    // pointerInput 只在 key 变化时重启，回调与触控状态必须走 rememberUpdatedState 才能拿到最新值
+    // （翻周后同一张卡可能从非本周变成本周，touchState 会由 null 变为实例）
+    val latestOnClick by rememberUpdatedState(onClick)
+    val latestOnLongPressStart by rememberUpdatedState(onLongPressStart)
+    val latestOnSinkChange by rememberUpdatedState(onSinkChange)
+    val latestTouchState by rememberUpdatedState(touchState)
+    return pointerInput(course) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false)
+            latestOnSinkChange(true)
+            val slop = viewConfiguration.touchSlop
+            val horizontalSlop = 5.dp.toPx()
+            val downRoot = rootOf(coordinates, down.position)
+            var settled = false
+            var tap = false
 
-        // 计时确认长按并把指针交给 tracker
-        val timer = scope.launch {
-            delay(320.milliseconds)
-            if (settled || touchState?.multiTouch == true) return@launch
-            settled = true
-            onSinkChange(false)
-            refreshBounds()
-            touchState?.begin(down.id, course.id, downRoot)
-            onLongPressStart(bounds[0], bounds[1], bounds[2], bounds[3])
-        }
-        try {
-            // 320ms 内抬手 = 轻点；横滑主导 / 位移超容差 = 让给翻页与滚动
-            while (!settled) {
-                val change = awaitPointerEvent(PointerEventPass.Final)
-                    .changes.firstOrNull { it.id == down.id } ?: break
-                if (!change.pressed) {
-                    tap = (change.position - down.position).getDistance() < slop
-                    break
-                }
-                val dx = change.position.x - down.position.x
-                val dy = change.position.y - down.position.y
-                if (abs(dx) > horizontalSlop && abs(dx) > abs(dy) * 1.2f) break
-                if (hypot(dx, dy) > slop) break
-            }
-            if (!settled) {
+            // 计时确认长按并把指针交给 tracker
+            val timer = scope.launch {
+                delay(320.milliseconds)
+                if (settled || latestTouchState?.multiTouch == true) return@launch
                 settled = true
-                if (tap && touchState?.multiTouch != true) {
-                    // 锚点取静止位姿；按压状态由 onClick 调用方保持到浮层接手
-                    val coords = restCoordinates[0] ?: coordinates[0]
-                    val anchor = if (coords != null && coords.isAttached) {
-                        val origin = coords.localToRoot(Offset.Zero)
-                        Rect(origin.x, origin.y, origin.x + coords.size.width, origin.y + coords.size.height)
-                    } else Rect.Zero
-                    onClick(anchor)
-                } else {
-                    onSinkChange(false)
-                }
+                latestOnSinkChange(false)
+                refreshBounds()
+                latestTouchState?.begin(down.id, course.id, downRoot)
+                latestOnLongPressStart(bounds[0], bounds[1], bounds[2], bounds[3])
             }
-        } finally {
-            timer.cancel()
+            try {
+                // 320ms 内抬手 = 轻点；横滑主导 / 位移超容差 = 让给翻页与滚动
+                while (!settled) {
+                    val change = awaitPointerEvent(PointerEventPass.Final)
+                        .changes.firstOrNull { it.id == down.id } ?: break
+                    if (!change.pressed) {
+                        tap = (change.position - down.position).getDistance() < slop
+                        break
+                    }
+                    val dx = change.position.x - down.position.x
+                    val dy = change.position.y - down.position.y
+                    if (abs(dx) > horizontalSlop && abs(dx) > abs(dy) * 1.2f) break
+                    if (hypot(dx, dy) > slop) break
+                }
+                if (!settled) {
+                    settled = true
+                    if (tap && latestTouchState?.multiTouch != true) {
+                        // 锚点取静止位姿；按压状态由 onClick 调用方保持到浮层接手
+                        val coords = restCoordinates[0] ?: coordinates[0]
+                        val anchor = if (coords != null && coords.isAttached) {
+                            val origin = coords.localToRoot(Offset.Zero)
+                            Rect(origin.x, origin.y, origin.x + coords.size.width, origin.y + coords.size.height)
+                        } else Rect.Zero
+                        latestOnClick(anchor)
+                    } else {
+                        latestOnSinkChange(false)
+                    }
+                }
+            } finally {
+                timer.cancel()
+                // 手势被取消（节点重启 / 卡片移除）时也要复位按压，别停在按压缩放
+                if (!settled) latestOnSinkChange(false)
+            }
         }
     }
 }
@@ -762,13 +813,56 @@ private fun Rect.scaledAboutCenter(scale: Float): Rect {
     return Rect(center.x - w / 2f, center.y - h / 2f, center.x + w / 2f, center.y + h / 2f)
 }
 
-// ── 卡片内容 ────────────────────────────────────────────────────────────────
+// ── 卡面内容 ────────────────────────────────────────────────────────────────
+
+/**
+ * 卡面文字与时间胶囊的排版度量。
+ *
+ * 胶囊显隐判定（[CardContent]）与文字区行数分配（[CardTextColumn]）共用同一份，
+ * 改字号或间距只改这里，两处不会漂移。
+ */
+private class CardTextMetrics(
+    val nameFontSize: TextUnit,
+    val nameLineHeight: TextUnit,
+    val infoFontSize: TextUnit,
+    val infoLineHeight: TextUnit,
+    val nameLineHeightDp: Dp,
+    val infoLineHeightDp: Dp,
+    /** 胶囊含到卡边的间距在内的整高。 */
+    val capsuleHeight: Dp,
+)
+
+@Composable
+private fun rememberCardTextMetrics(
+    cardTextScale: Float,
+    capsuleFontSizeSp: Float,
+    isTablet: Boolean,
+): CardTextMetrics {
+    val density = LocalDensity.current
+    return remember(density, cardTextScale, capsuleFontSizeSp, isTablet) {
+        val scale = cardTextScale.coerceIn(0.5f, 2.0f)
+        with(density) {
+            CardTextMetrics(
+                nameFontSize = CourseNameFontSize * scale,
+                nameLineHeight = CourseNameLineHeight * scale,
+                infoFontSize = CourseInfoFontSize * scale,
+                infoLineHeight = CourseInfoLineHeight * scale,
+                nameLineHeightDp = (CourseNameLineHeight * scale).toDp(),
+                infoLineHeightDp = (CourseInfoLineHeight * scale).toDp(),
+                capsuleHeight = cardEdgePadding(isTablet) + CapsulePaddingV * 2 +
+                    capsuleLineHeight(capsuleFontSizeSp).toDp(),
+            )
+        }
+    }
+}
 
 /** 卡面内容：文字区 + 冲突指示 + 状态角标 + 起止时间胶囊。 */
 @Composable
 private fun BoxScope.CardContent(
     course: Course,
     textColor: Color,
+    isExam: Boolean,
+    contentHeight: Dp,
     hasMultipleCourses: Boolean,
     conflictCourseCount: Int,
     isTablet: Boolean,
@@ -804,10 +898,29 @@ private fun BoxScope.CardContent(
         timeEndMinute?.let(::minuteText)
     }
 
-    // 胶囊占自身矩形高度，文字区只拿剩余空间；胶囊只留到卡片边缘的间距，
-    // 与文字的间隙由文字区内边距提供，避免两层留白叠加
-    val topCapsule = topTimeText?.takeIf { it.isNotBlank() }
-    val bottomCapsule = bottomTimeText?.takeIf { it.isNotBlank() }
+    val metrics = rememberCardTextMetrics(cardTextScale, timeCapsuleFontSizeSp, isTablet)
+    val hasTopTime = !topTimeText.isNullOrBlank()
+    val hasBottomTime = !bottomTimeText.isNullOrBlank()
+    val hasClassroom = showClassroom && course.classroom.isNotEmpty()
+    val hasTeacher = showTeacher && course.teacher.isNotEmpty()
+
+    // 放不下正文就成对收起胶囊：阈值与文字区行数分配同源（见 CardTextMetrics）
+    val showTimes = if (isExam) {
+        // 短考试先保住票签和一行科目
+        contentHeight >= (metrics.capsuleHeight + ExamTextPaddingV) * 2 +
+            (CompactExamTicketHeight + ContentInfoGap + metrics.nameLineHeightDp)
+    } else {
+        // 徽标占位后课名/地点/教师仍须各容得下一行，否则收起徽标，避免挤掉正文
+        val capsuleCount = (if (hasTopTime) 1 else 0) + (if (hasBottomTime) 1 else 0)
+        val topPad = if (hasTopTime) CapsuleTextGap else ContentPaddingV
+        val bottomPad = if (hasBottomTime) CapsuleTextGap else ContentPaddingV
+        val needed = metrics.nameLineHeightDp +
+            (if (hasClassroom) ContentInfoGap + metrics.infoLineHeightDp else 0.dp) +
+            (if (hasTeacher) ContentInfoGap + metrics.infoLineHeightDp else 0.dp)
+        contentHeight - metrics.capsuleHeight * capsuleCount - topPad - bottomPad >= needed
+    }
+    val topCapsule = topTimeText?.takeIf { showTimes && it.isNotBlank() }
+    val bottomCapsule = bottomTimeText?.takeIf { showTimes && it.isNotBlank() }
 
     Column(modifier = Modifier.matchParentSize()) {
         if (topCapsule != null) {
@@ -828,10 +941,11 @@ private fun BoxScope.CardContent(
             CardTextColumn(
                 course = course,
                 textColor = textColor,
+                metrics = metrics,
                 cardContentAlignment = cardContentAlignment,
                 showClassroom = showClassroom,
                 showTeacher = showTeacher,
-                cardTextScale = cardTextScale,
+                examTint = if (isExam) courseTint else null,
                 hasTopCapsule = topCapsule != null,
                 hasBottomCapsule = bottomCapsule != null,
             )
@@ -881,36 +995,32 @@ private fun BoxScope.CardContent(
  * 同步量出，与真实 Text 同字体、同宽、同 maxLines，首帧即最终排版。
  */
 @Composable
-private fun BoxScope.CardTextColumn(
+private fun CardTextColumn(
     course: Course,
     textColor: Color,
+    metrics: CardTextMetrics,
     cardContentAlignment: CardContentAlignment,
     showClassroom: Boolean,
     showTeacher: Boolean,
-    cardTextScale: Float,
+    examTint: Color?,
     hasTopCapsule: Boolean,
     hasBottomCapsule: Boolean,
 ) {
-    val textScale = cardTextScale.coerceIn(0.5f, 2.0f)
-    val infoFontSize = 11.sp * textScale
-    val infoLineHeight = 12.sp * textScale
-    val courseNameFontSize = 12.7.sp * textScale
-    val courseNameLineHeight = 14.2.sp * textScale
-
     val effectiveShowClassroom = showClassroom && course.classroom.isNotEmpty()
     val effectiveShowTeacher = showTeacher && course.teacher.isNotEmpty()
 
-    // 有胶囊的一侧只留胶囊与文字的间隙
-    val topPad = if (hasTopCapsule) CapsuleTextGap else ContentPaddingV
-    val bottomPad = if (hasBottomCapsule) CapsuleTextGap else ContentPaddingV
+    // 短考试收起胶囊后，最小 22dp 卡扣除内缩和留白还剩 16dp
+    val topPad = if (examTint != null) ExamTextPaddingV else if (hasTopCapsule) CapsuleTextGap else ContentPaddingV
+    val bottomPad = if (examTint != null) ExamTextPaddingV else if (hasBottomCapsule) CapsuleTextGap else ContentPaddingV
 
     val density = LocalDensity.current
-    val courseNameLineH = with(density) { courseNameLineHeight.toDp().value }
-    val infoLineH = with(density) { infoLineHeight.toDp().value }
+    val nameLineH = metrics.nameLineHeightDp.value
+    val infoLineH = metrics.infoLineHeightDp.value
     val infoGapDp = ContentInfoGap.value
-    val infoCount = (if (effectiveShowClassroom) 1 else 0) + (if (effectiveShowTeacher) 1 else 0)
+    val requestedInfoCount = (if (effectiveShowClassroom) 1 else 0) + (if (effectiveShowTeacher) 1 else 0)
 
-    val measurer = rememberTextMeasurer(cacheSize = 1)
+    val sharedMeasurer = LocalCardTextMeasurer.current
+    val measurer = sharedMeasurer ?: rememberTextMeasurer(cacheSize = 1)
     val baseTextStyle = LocalTextStyle.current
 
     val textAlign = when (cardContentAlignment) {
@@ -937,19 +1047,33 @@ private fun BoxScope.CardTextColumn(
     BoxWithConstraints(
         modifier = Modifier.fillMaxSize(),
     ) {
-        // 可用高度 = 实测高度 - 上下内边距
-        val availableHeightDp = maxHeight.value - (topPad + bottomPad).value
-        // 先给地点/教师各留一行，余量给课名
+        val sidePad = if (examTint != null && maxWidth < 64.dp) 2.dp else ContentPaddingH
+        val textWidth = maxWidth - sidePad * 2
+        val textHeight = maxHeight - topPad - bottomPad
+        val ticketGap = if (hasTopCapsule || hasBottomCapsule) ContentInfoGap else 1.dp
+        val ticketRowHeight = CompactExamTicketHeight + ticketGap
+        val ticketAbove = examTint != null && textWidth >= 30.dp && textHeight >= ticketRowHeight + metrics.nameLineHeightDp
+        // 极短的宽卡可以并排，窄列则把整行留给科目，不让票签挤掉标题。
+        val ticketInline = examTint != null && !ticketAbove && textHeight >= CompactExamTicketHeight &&
+            textWidth >= InlineTicketMaxWidth + ContentPaddingH + with(density) { metrics.nameFontSize.toDp() * 3 }
+        val availableHeightDp = textHeight.value - if (ticketAbove) ticketRowHeight.value else 0f
+        // 先保课名一行，再按整行依次容纳地点/教师：放得下才渲染，避免空间够却提前省略、
+        // 或空间不够仍硬塞导致末行被截半。考试与自定义课同一口径。
+        val infoCount = when {
+            ticketInline -> 0
+            else -> ((availableHeightDp - nameLineH) / (infoLineH + infoGapDp))
+                .toInt().coerceIn(0, requestedInfoCount)
+        }
         val reservedForInfo = infoCount * (infoLineH + infoGapDp)
-        val nameMaxLines =
-            ((availableHeightDp - reservedForInfo) / courseNameLineH).toInt().coerceAtLeast(1)
+        val nameMaxLines = if (ticketInline) 1 else
+            ((availableHeightDp - reservedForInfo) / nameLineH).toInt().coerceAtLeast(1)
         // 与真实 Text 完全同宽：Box 最大宽减去 Column 左右 padding（按布局同款取整）
-        val textWidthPx = constraints.maxWidth - with(density) { ContentPaddingH.roundToPx() * 2 }
+        val textWidthPx = constraints.maxWidth - with(density) { sidePad.roundToPx() * 2 }
         val nameLineCount = remember(
             measurer,
             course.name,
-            courseNameFontSize,
-            courseNameLineHeight,
+            metrics.nameFontSize,
+            metrics.nameLineHeight,
             nameMaxLines,
             textWidthPx,
             baseTextStyle,
@@ -960,8 +1084,8 @@ private fun BoxScope.CardTextColumn(
                 measurer.measure(
                     text = course.name,
                     style = baseTextStyle.merge(
-                        fontSize = courseNameFontSize,
-                        lineHeight = courseNameLineHeight,
+                        fontSize = metrics.nameFontSize,
+                        lineHeight = metrics.nameLineHeight,
                         fontWeight = FontWeight.Bold,
                     ),
                     constraints = Constraints.fixedWidth(textWidthPx),
@@ -975,40 +1099,54 @@ private fun BoxScope.CardTextColumn(
             1
         } else {
             val leftover = availableHeightDp -
-                nameLineCount.coerceIn(1, nameMaxLines) * courseNameLineH -
+                nameLineCount.coerceIn(1, nameMaxLines) * nameLineH -
                 infoCount * infoGapDp
             ((leftover / infoLineH).toInt() / infoCount).coerceAtLeast(1)
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(
-                    start = ContentPaddingH,
-                    end = ContentPaddingH,
-                    top = topPad,
-                    bottom = bottomPad,
-                ),
-            verticalArrangement = verticalArrangement,
-            horizontalAlignment = horizontalAlignment,
-        ) {
+        @Composable
+        fun Subject(modifier: Modifier) {
             Text(
                 text = course.name,
-                fontSize = courseNameFontSize,
-                lineHeight = courseNameLineHeight,
+                fontSize = metrics.nameFontSize,
+                lineHeight = metrics.nameLineHeight,
                 fontWeight = FontWeight.Bold,
                 color = textColor,
                 textAlign = textAlign,
                 maxLines = nameMaxLines,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = modifier,
             )
-            if (effectiveShowClassroom) {
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(start = sidePad, end = sidePad, top = topPad, bottom = bottomPad),
+            verticalArrangement = verticalArrangement,
+            horizontalAlignment = horizontalAlignment,
+        ) {
+            if (examTint != null && ticketAbove) {
+                ExamTicket(tint = examTint, compact = true)
+                Spacer(Modifier.height(ticketGap))
+            }
+            if (examTint != null && ticketInline) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(ContentPaddingH),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    ExamTicket(tint = examTint, compact = true, modifier = Modifier.widthIn(max = InlineTicketMaxWidth))
+                    Subject(Modifier.weight(1f, fill = false))
+                }
+            } else {
+                Subject(Modifier.fillMaxWidth())
+            }
+            if (effectiveShowClassroom && infoCount > 0) {
                 Spacer(Modifier.height(ContentInfoGap))
                 Text(
                     text = "@${course.classroom}",
-                    fontSize = infoFontSize,
-                    lineHeight = infoLineHeight,
+                    fontSize = metrics.infoFontSize,
+                    lineHeight = metrics.infoLineHeight,
                     color = textColor,
                     textAlign = textAlign,
                     maxLines = infoMaxLines,
@@ -1016,12 +1154,12 @@ private fun BoxScope.CardTextColumn(
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
-            if (effectiveShowTeacher) {
+            if (effectiveShowTeacher && infoCount == requestedInfoCount) {
                 Spacer(Modifier.height(ContentInfoGap))
                 Text(
                     text = course.teacher,
-                    fontSize = infoFontSize,
-                    lineHeight = infoLineHeight,
+                    fontSize = metrics.infoFontSize,
+                    lineHeight = metrics.infoLineHeight,
                     color = textColor,
                     textAlign = textAlign,
                     maxLines = infoMaxLines,
@@ -1054,13 +1192,9 @@ private fun BoxScope.ConflictIndicator(
                 .padding(horizontal = 3.5.dp, vertical = 0.5.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
+            BadgeText(
                 text = conflictCourseCount.toString(),
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Medium,
                 color = cardBadgeTintTextColor(textColor, isDark),
-                maxLines = 1,
-                softWrap = false,
             )
         }
     } else if (hasMultipleCourses) {
@@ -1104,21 +1238,14 @@ private fun BoxScope.StatusBadge(
                 .background(badgeBackground),
             contentAlignment = Alignment.Center,
         ) {
-            Text(
-                text = badge.text,
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Medium,
-                color = badgeTextColor,
-                maxLines = 1,
-                softWrap = false,
-            )
+            BadgeText(text = badge.text, color = badgeTextColor)
         }
         return
     }
 
     Text(
         text = badge.text,
-        fontSize = 9.sp,
+        fontSize = BadgeFontSize,
         fontWeight = FontWeight.Medium,
         color = badgeTextColor,
         modifier = Modifier
@@ -1129,6 +1256,21 @@ private fun BoxScope.StatusBadge(
             .padding(horizontal = 3.dp, vertical = 1.dp),
         maxLines = 1,
         textAlign = TextAlign.End,
+    )
+}
+
+private val BadgeFontSize = 9.sp
+
+/** 角标/指示统一字号与字重：单行不换行。 */
+@Composable
+private fun BadgeText(text: String, color: Color) {
+    Text(
+        text = text,
+        fontSize = BadgeFontSize,
+        fontWeight = FontWeight.Medium,
+        color = color,
+        maxLines = 1,
+        softWrap = false,
     )
 }
 
@@ -1150,7 +1292,7 @@ private fun TimeCapsule(
         text = text,
         fontSize = fontSizeSp.sp,
         // 显式行高：胶囊高度可控，不随平台字体默认行高膨胀
-        lineHeight = (fontSizeSp * 1.2f).sp,
+        lineHeight = capsuleLineHeight(fontSizeSp),
         color = textColor,
         modifier = modifier
             .padding(
@@ -1159,7 +1301,7 @@ private fun TimeCapsule(
             )
             .clip(ContinuousRoundedRectangle(4.dp))
             .background(textColor.copy(alpha = 0.1f))
-            .padding(horizontal = 4.dp, vertical = 1.dp),
+            .padding(horizontal = 4.dp, vertical = CapsulePaddingV),
         maxLines = 1,
         textAlign = TextAlign.Center,
     )

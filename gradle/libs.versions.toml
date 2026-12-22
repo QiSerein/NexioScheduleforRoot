@@ -1,26 +1,24 @@
 # Nexio 版本目录：依赖版本的唯一来源，构建脚本只引用 libs.*
 
 [versions]
-agp = "9.4.0"                   # 必须与 ../softglass、../nexioui 一致
-kotlin = "2.4.21"
-composeMultiplatform = "1.12.2"
+agp = "9.5.3"                   # 必须与 ../softglass、../nexioui 一致
+kotlin = "2.5.0"
+composeMultiplatform = "1.13.0"
 sqldelight = "2.4.1"
 libsu = "6.0.0"
 
-softglass = "0.1.7"
-# 必须用 0.1.8：SwitchScheduleScreen / AppRoutes 依赖 com.haooz.nexioui.motion 的
-# resumeTween / resumeTweenBack，这两个 API 0.1.7 没有。
-nexioui = "0.1.8"
+softglass = "0.1.11"
+nexioui = "0.1.13"
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
-materialKolor = "4.1.1"
-compottie = "2.3.3"
+materialKolor = "6.1.0"
+compottie = "2.4.0"
 annotations = "26.1.0"
 
-coreKtx = "1.18.0"
+coreKtx = "1.19.0"
 lifecycleRuntimeKtx = "2.11.0"
 activityCompose = "1.13.0"
-composeBom = "2026.05.01"
-material3 = "1.5.0-alpha19"     # MotionScheme 公开 API
+composeBom = "2026.12.00"
+material3 = "1.5.0"             # MotionScheme 公开 API（BOM 2026.12.00 同版）
 webkit = "1.17.0"
 navigationevent = "1.1.2"
 profileinstaller = "1.4.1"
@@ -43,7 +41,6 @@ androidx-lifecycle-runtime-ktx = { group = "androidx.lifecycle", name = "lifecyc
 androidx-lifecycle-viewmodel-compose = { group = "androidx.lifecycle", name = "lifecycle-viewmodel-compose", version.ref = "lifecycleRuntimeKtx" }
 androidx-webkit = { group = "androidx.webkit", name = "webkit", version.ref = "webkit" }
 androidx-profileinstaller = { module = "androidx.profileinstaller:profileinstaller", version.ref = "profileinstaller" }
-libsu-core = { group = "com.github.topjohnwu.libsu", name = "core", version.ref = "libsu" }
 
 androidx-compose-bom = { group = "androidx.compose", name = "compose-bom", version.ref = "composeBom" }
 androidx-compose-ui = { group = "androidx.compose.ui", name = "ui" }
@@ -51,6 +48,12 @@ androidx-compose-ui-graphics = { group = "androidx.compose.ui", name = "ui-graph
 androidx-compose-ui-tooling = { group = "androidx.compose.ui", name = "ui-tooling" }
 androidx-compose-material3 = { group = "androidx.compose.material3", name = "material3", version.ref = "material3" }
 navigationevent-compose = { group = "androidx.navigationevent", name = "navigationevent-compose", version.ref = "navigationevent" }
+
+# JetBrains Compose（CMP 1.13 起 compose.* 访问器已废弃，统一显式坐标）
+compose-foundation = { module = "org.jetbrains.compose.foundation:foundation", version.ref = "composeMultiplatform" }
+compose-ui = { module = "org.jetbrains.compose.ui:ui", version.ref = "composeMultiplatform" }
+compose-material3 = { module = "org.jetbrains.compose.material3:material3", version.ref = "composeMultiplatform" }
+compose-components-resources = { module = "org.jetbrains.compose.components:components-resources", version.ref = "composeMultiplatform" }
 
 # UI 组件
 softglass = { module = "com.github.HaoZai000.SoftGlass:softglass", version.ref = "softglass" }
@@ -82,6 +85,7 @@ sqldelight-sqlite-driver = { module = "app.cash.sqldelight:sqlite-driver", versi
 # 系统能力
 shizuku-api = { group = "dev.rikka.shizuku", name = "api", version.ref = "shizuku" }
 shizuku-provider = { group = "dev.rikka.shizuku", name = "provider", version.ref = "shizuku" }
+libsu-core = { group = "com.github.topjohnwu.libsu", name = "core", version.ref = "libsu" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }

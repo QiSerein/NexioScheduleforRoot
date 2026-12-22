@@ -68,6 +68,7 @@ import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.HolidayStr
 import com.haooz.chedule.i18n.orDefaultName
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
+import com.haooz.chedule.ui.components.PageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.sheetContentBottomInset
 import com.haooz.chedule.ui.components.text.miuix.Text
@@ -88,7 +89,6 @@ import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.daterangecalendar.CalendarStrings
 import com.haooz.nexioui.daterangecalendar.DateRangeCalendar
 import com.haooz.nexioui.daterangecalendar.DualDateCalendar
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
@@ -96,6 +96,7 @@ import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.Delete
 import com.haooz.nexioui.icon.extended.Info
 import com.haooz.nexioui.icon.extended.Ok
+import com.haooz.nexioui.icon.extended.Years
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.numberpicker.NumberPicker
 import com.haooz.nexioui.overlaydialog.OverlayDialog
@@ -1726,10 +1727,6 @@ private fun DataManagementCard(
     liquidGlassBackdrop: GlassBackdrop?,
     onYearChange: (Int) -> Unit,
 ) {
-    val dropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
     Card(
         modifier = Modifier.fillMaxWidth(),
         insideMargin = PaddingValues(0.dp),
@@ -1747,7 +1744,6 @@ private fun DataManagementCard(
             title = HolidayStr.yearLabel(),
             collapseOnSelection = true,
             liquidGlassBackdrop = liquidGlassBackdrop,
-            dropdownColors = dropdownColors,
         )
     }
 }
@@ -1760,27 +1756,13 @@ private fun EmptyAnnualCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        insideMargin = PaddingValues(top = 18.dp, bottom = 14.dp, start = 14.dp, end = 14.dp),
+        insideMargin = PaddingValues(0.dp),
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+        PageEmptyState(
+            icon = NexioIcons.Years,
+            title = HolidayStr.emptyAnnualHint(),
+            summary = HolidayStr.emptyAnnualDesc(),
         ) {
-            Text(
-                text = HolidayStr.emptyAnnualHint(),
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Medium,
-                color = NexioTheme.colorScheme.onSurface,
-                textAlign = TextAlign.Center,
-            )
-            Text(
-                text = HolidayStr.emptyAnnualDesc(),
-                fontSize = 14.sp,
-                color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                textAlign = TextAlign.Center,
-            )
-            Spacer(modifier = Modifier.height(8.dp))
             Button(
                 onClick = onSync,
                 enabled = !syncing,

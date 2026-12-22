@@ -1,6 +1,8 @@
 package com.haooz.chedule.ui.activities.main
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -12,7 +14,6 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -21,10 +22,13 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -82,6 +86,7 @@ import com.haooz.chedule.ui.screens.CombinationThumbnail
 import com.haooz.chedule.ui.screens.CourseExpandOverlay
 import com.haooz.chedule.ui.screens.CustomizeScheduleScreen
 import com.haooz.chedule.ui.screens.ExpandOverlayBlurDp
+import com.haooz.chedule.ui.screens.toExpandCourse
 import com.haooz.chedule.ui.theme.AppNexioTheme
 import com.haooz.chedule.ui.theme.rememberAppThemeColors
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -90,16 +95,18 @@ import com.haooz.chedule.ui.utils.HostedOverlay
 import com.haooz.chedule.ui.utils.LocalForcedDarkTheme
 import com.haooz.chedule.ui.utils.LocalHostOverlays
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
-import com.haooz.chedule.ui.utils.MirroredSnapshotBackdrop
+import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.morphDimAlpha
+import com.haooz.nexioui.motion.MirroredSnapshotBackdrop
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
-import com.haooz.chedule.ui.utils.TransitionLayerImage
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.bottomFloatingPadding
 import com.haooz.chedule.ui.utils.buildShareScheduleMap
 import com.haooz.chedule.ui.utils.courseCardSolidBacking
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.loadScheduleThemeMode
+import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.chedule.ui.utils.rememberScreenCornerRadiiPx
 import com.haooz.chedule.ui.utils.saveScheduleThemeMode
 import com.haooz.nexioui.icon.NexioIcons
@@ -112,6 +119,7 @@ import com.haooz.nexioui.interaction.InteractiveHighlight
 import com.haooz.nexioui.material.NexioGlassStyle
 import com.haooz.nexioui.motion.CustomizePageEasing
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_EXIT_MILLIS
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
 import com.haooz.nexioui.motion.MORPH_EXIT_BLUR_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeHomeSpringEasing
@@ -136,7 +144,6 @@ import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousCapsule
-import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -1101,7 +1108,6 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                 }
                 // 切换课表：p 在卡片↔全屏之间形变；进入 p:1→0，退出 p:0→1
                 if (showSwitchSchedule) {
-
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -1357,10 +1363,16 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
         val addDialogAllowAgenda by viewModel.addDialogAllowAgenda.collectAsState()
         val addDialogDate by viewModel.addDialogDate.collectAsState()
         val addDialogEditingAgenda by viewModel.editingAgenda.collectAsState()
-        val sheetGlassBackdrop = rememberCombinedBackdrop(
+        val addDialogIsEditing =
+            addDialogEditingCourse != null || addDialogEditingAgenda != null
+        var addDialogSamplesOverlay by remember { mutableStateOf(false) }
+        if (showAddDialog) addDialogSamplesOverlay = addDialogIsEditing
+        val editingSheetGlassBackdrop = rememberCombinedBackdrop(
             state.fullScreenBackdrop,
             state.expandOverlayBackdrop,
         )
+        val sheetGlassBackdrop =
+            if (addDialogSamplesOverlay) editingSheetGlassBackdrop else state.fullScreenBackdrop
         HostedOverlay(
             active = showAddDialog,
             abovePopups = true,
@@ -1408,7 +1420,13 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     viewModel.upsertAgenda(item)
                     // 与课程同理：浮层读的是 request 快照，不写回就还是编辑前的样子
                     expandedCardRequest = expandedCardRequest?.let { current ->
-                        current.copy(agendas = current.agendas + (item.id to item))
+                        if (item.id !in current.agendas) return@let current
+                        current.copy(
+                            agendas = current.agendas + (item.id to item),
+                            courses = current.courses.map { card ->
+                                if (card.id == item.id) item.toExpandCourse(current.viewingWeek) else card
+                            },
+                        )
                     }
                 },
                 onAgendaDelete = { id ->
@@ -1446,6 +1464,9 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     )
                 }
                 // 普通退出：复刻 OOBE 收尾 —— 缩到 0.8、叠 8dp 模糊、SinOut 淡出
+                val exitClipNeeded by remember(settingsExitScaleProgress, exitClipShape) {
+                    derivedStateOf { settingsExitScaleProgress.value > 0f }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -1464,7 +1485,7 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                             scaleY = shrink
                         }
                         .then(
-                            if (settingsExitScaleProgress.value > 0f && exitClipShape != null) {
+                            if (exitClipNeeded && exitClipShape != null) {
                                 Modifier.clip(exitClipShape)
                             } else {
                                 Modifier
@@ -1477,23 +1498,9 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                     started = settingsMorphStarted,
                     settingsPane = settingsPane,
                     showUpdateSettings = showUpdateSettings,
-                    onBackStart = {
-                        coroutineScope.launch {
-                            settingsPageBlurRadius.animateTo(
-                                0f,
-                                animationSpec = tween(MORPH_EXIT_BLUR_MILLIS, easing = OobeCubicOutEasing),
-                            )
-                        }
-                        coroutineScope.launch {
-                            settingsBackgroundScale.animateTo(
-                                1f,
-                                animationSpec = tween(
-                                    MORPH_BACKGROUND_SCALE_EXIT_MILLIS,
-                                    easing = OobeCubicOutEasing,
-                                ),
-                            )
-                        }
-                    },
+                    // 背景模糊/缩放由 morph 统一驱动，这里只把当前值转进这两个还被主界面共用的 Animatable
+                    backgroundScale = settingsBackgroundScale,
+                    backgroundBlur = settingsPageBlurRadius,
                     onClosed = {
                         // 源圆钮还在：交给 morph 反向缩回；已经没了（设置页里切了沉浸模式）：
                         // 不缩回任何位置，按 OOBE 收尾淡出
@@ -1519,10 +1526,9 @@ internal fun BoxScope.CourseScheduleAppOverlayLayers(
                                 fade.join()
                                 shrink.join()
                             }
-                            settingsButtonHidden = false
                             settingsPressFrozen = false
                             settingsMorphActive = false
-                            settingsButtonRect = null
+                            if (plainExit) settingsButtonRect = null
                             settingsCardSnapshot = null
                             settingsBackgroundSnapshot = null
                             settingsExitAlphaProgress.snapTo(0f)
@@ -1591,7 +1597,8 @@ private fun SettingsMorphOverlay(
     started: Boolean,
     settingsPane: (@Composable (SettingsPaneArgs) -> Unit)?,
     showUpdateSettings: Boolean,
-    onBackStart: () -> Unit,
+    backgroundScale: Animatable<Float, AnimationVector1D>,
+    backgroundBlur: Animatable<Float, AnimationVector1D>,
     onClosed: () -> Unit,
 ) {
     val router = LocalAppRouter.current
@@ -1612,23 +1619,33 @@ private fun SettingsMorphOverlay(
         screenHeight = screenHeight,
         screenCornerRadius = screenCorners,
         startCornerRadiusDp = 28f,
-        onBackStart = onBackStart,
+        onBackStart = {},
         onBack = onClosed,
         embedded = overlaidByRoute,
         autoStart = started,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
-        // 圆钮 → 整页：保持圆形不形变，
-        openCircleHold = 0.32f,
-        exitCircleHold = 0.24f,
+        // 圆钮 → 整页：启用段锁胶囊
+        hold = true,
     )
+
+    // morph 是背景模糊/缩放的唯一驱动，宿主那两个 Animatable 只做转接（主界面模糊也读它们）。
+    LaunchedEffect(morph) {
+        snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
+            .collect { (scale, blur) ->
+                backgroundScale.snapTo(scale)
+                backgroundBlur.snapTo(blur * 12f)
+            }
+    }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // 收起途中点源卡片可触控区域：退出倒着走回全屏
+            .morphReopenOnCardTap(morph)
             .drawBehind {
                 drawRect(
                     if (isDark) Color(0xFF2C2C2C).copy(alpha = morph.state.value.bgAlpha)
-                    else Color.Black.copy(alpha = morph.state.value.bgAlpha),
+                    else Color.Black.copy(alpha = morph.state.value.bgAlpha.morphDimAlpha(false)),
                 )
             }
             .blockTouchPassThrough(),
@@ -1646,21 +1663,8 @@ private fun SettingsMorphOverlay(
                     translationY = s.translationY
                 }
                 .morphClip(morph)
-                .background(NexioTheme.colorScheme.background),
+                .morphSnapshotBackground(morph, cardSnapshot, NexioTheme.colorScheme.background, ContinuousCapsule()),
         ) {
-            // 源卡片快照：铺满页面宽，整页缩小后正好落在圆钮矩形上，随展开淡出
-            if (cardSnapshot != null) {
-                TransitionLayerImage(
-                    snapshot = cardSnapshot,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .clip(ContinuousRoundedRectangle(28.dp))
-                        .graphicsLayer { alpha = morph.state.value.snapshotAlpha },
-                    contentScale = ContentScale.FillWidth,
-                    alignment = Alignment.TopStart,
-                )
-            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()

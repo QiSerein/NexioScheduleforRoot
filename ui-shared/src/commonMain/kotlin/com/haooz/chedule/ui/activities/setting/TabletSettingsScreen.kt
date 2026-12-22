@@ -55,6 +55,7 @@ import com.haooz.chedule.ui.navigation.AiEduPreviewRoute
 import com.haooz.chedule.ui.navigation.AiFeaturesRoute
 import com.haooz.chedule.ui.navigation.AiImportRoute
 import com.haooz.chedule.ui.navigation.AppRoute
+import com.haooz.chedule.ui.navigation.CalDavImportRoute
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.navigation.AppreciateAuthorRoute
 import com.haooz.chedule.ui.navigation.BackupAndMigrationRoute
@@ -148,6 +149,7 @@ private fun DefaultTabletSettingsPaneRouteContent(router: AppRouter, route: AppR
         AppRoute.WebDavSettings -> WebDavSettingsRoute(router)
         AppRoute.AiImport -> AiImportRoute(router)
         AppRoute.EducationalImport -> EducationalImportRoute(router)
+        AppRoute.CalDavImport -> CalDavImportRoute(router)
         AppRoute.ImportExport -> BackupAndMigrationRoute(
             router = router,
             mode = ScheduleDataManageMode.Import,
@@ -165,6 +167,7 @@ private fun DefaultTabletSettingsPaneRouteContent(router: AppRouter, route: AppR
         AppRoute.Settings,
         AppRoute.Weather,
         AppRoute.WebImport,
+        AppRoute.CampusCookieCapture,
         AppRoute.AiEduImport,
         -> Box(Modifier.fillMaxSize())
     }
@@ -413,7 +416,7 @@ fun TabletSettingsScreen(
             .background(paneSurface)
             .then(
                 if (AppMaterialSettings.isNoneTier()) Modifier
-                else Modifier.layerBackdrop(overlayDialogBackdrop)
+                else Modifier.layerBackdrop(overlayDialogBackdrop, alwaysRecord = true)
             )
             .then(LocalPageStartPadding.current)
     ) {
@@ -446,7 +449,7 @@ fun TabletSettingsScreen(
                         .fillMaxSize()
                         .then(
                             if (AppMaterialSettings.isNoneTier()) Modifier
-                            else Modifier.layerBackdrop(leftPaneBackdrop)
+                            else Modifier.layerBackdrop(leftPaneBackdrop, alwaysRecord = true)
                         )
                 ) {
                     // SettingsScreen 组合期会取 LocalAppRouter，宿主没 provide 会崩
@@ -492,6 +495,7 @@ fun TabletSettingsScreen(
                         SettingsSearchHeader(
                             state = leftSearchState,
                             backdrop = leftPaneBackdrop,
+                            deferBackToStack = paneDepth > 1,
                         )
                     }
                 }

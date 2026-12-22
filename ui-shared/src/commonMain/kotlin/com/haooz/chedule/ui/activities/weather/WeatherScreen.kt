@@ -69,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.i18n.WeatherStr
 import com.haooz.chedule.ui.activities.today.weatherIconRes
+import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.nexioui.background.BgEffectBackgroundWithPreset
@@ -106,6 +107,9 @@ import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
+import com.haooz.nexioui.icon.NexioIcons
+import com.haooz.nexioui.icon.extended.CloudFill
+import com.haooz.nexioui.divider.HorizontalDivider
 import com.haooz.nexioui.theme.NexioTheme
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -215,11 +219,18 @@ fun WeatherScreen(
                         ) {
                             when (val data = snapshot) {
                                 null if loading -> item { StatusCard(WeatherStr.loading(), null) }
+                                null if failed -> item {
+                                    StatusCard(WeatherStr.failed(), WeatherStr.failedHint()) {
+                                        scope.launch { WeatherStore.requestRefresh() }
+                                    }
+                                }
                                 null -> item {
-                                    StatusCard(
-                                        title = if (failed) WeatherStr.failed() else WeatherStr.emptyHint(),
-                                        hint = if (failed) WeatherStr.failedHint() else WeatherStr.tapRefresh(),
-                                        onTap = { scope.launch { WeatherStore.requestRefresh() } },
+                                    LazyPageEmptyState(
+                                        icon = NexioIcons.CloudFill,
+                                        title = WeatherStr.emptyHint(),
+                                        summary = WeatherStr.tapRefresh(),
+                                        modifier = Modifier.weatherGlassSurface(remember { ContinuousRoundedRectangle(20.dp) })
+                                            .clickable { scope.launch { WeatherStore.requestRefresh() } },
                                     )
                                 }
                                 else -> {
@@ -848,11 +859,7 @@ private fun AlertCard(alerts: List<WeatherAlert>) {
                     AlertRow(alert)
                     if (index != alerts.lastIndex) {
                         Spacer(Modifier.height(14.dp))
-                        Box(
-                            modifier = Modifier.fillMaxWidth()
-                                .height(0.5.dp)
-                                .background(NexioTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.14f))
-                        )
+                        HorizontalDivider()
                         Spacer(Modifier.height(14.dp))
                     }
                 }
@@ -893,10 +900,7 @@ private fun AlertRow(alert: WeatherAlert) {
         }
         if (body.isNotBlank()) {
             Spacer(Modifier.height(10.dp))
-            Box(
-                modifier = Modifier.fillMaxWidth().height(0.5.dp)
-                    .background(NexioTheme.colorScheme.onSurfaceVariantSummary.copy(alpha = 0.12f))
-            )
+            HorizontalDivider()
             Spacer(Modifier.height(10.dp))
             Text(
                 text = body,
@@ -1300,13 +1304,7 @@ private fun DailyCard(
             // 行不再可点（点某一天只能看那一天，想横向比还得开关多次），
             // 统一收到底部这个入口：一次列出源给的**全部**天。
             // 分隔线左右跟正文对齐（内缩），下面的按钮不用 —— 它的点击区要通到卡片边缘
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = CARD_H_PADDING)
-                    .height(1.dp)
-                    .background(NexioTheme.colorScheme.onSurface.copy(alpha = 0.06f))
-            )
+            HorizontalDivider(modifier = Modifier.padding(horizontal = CARD_H_PADDING))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

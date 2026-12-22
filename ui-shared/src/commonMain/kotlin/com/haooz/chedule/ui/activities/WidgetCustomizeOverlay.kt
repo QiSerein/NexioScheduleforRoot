@@ -73,11 +73,13 @@ import com.haooz.chedule.ui.utils.AppMaterialSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheet
 import com.haooz.nexioui.blurbottomsheet.BlurBottomSheetTablet
+import com.haooz.nexioui.dropdown.computeDragTransform
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.icon.extended.GridView
 import com.haooz.nexioui.icon.extended.Image
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.motion.CustomizePageEasing
 import com.haooz.nexioui.navigationback.NavigationBackHandlerFor
 import com.haooz.nexioui.scrolledge.scrollEdge
@@ -177,7 +179,6 @@ fun WidgetCustomizeOverlay(
     val scope = rememberCoroutineScope()
     // 没壁纸可跟随时的兜底主题
     val appIsDark = isAppDarkTheme()
-
     val wallpaperKey = remember(request.page) { widgetWallpaperKey(request.page) }
     // 「进浮层那一刻」的快照：取消要**立刻**还回这个样子，不是等退场动画跑完再跳。
     // 壁纸是 var：冷启动时首帧可能是 null，等 LaunchedEffect 读盘回来要把它也更新掉。
@@ -198,7 +199,6 @@ fun WidgetCustomizeOverlay(
         else if (bitmap == null) ThemeMode.FOLLOW_APP
         else if (resolveWidgetDark(bitmap, ThemeMode.FOLLOW_WALLPAPER, appIsDark)) ThemeMode.DARK
         else ThemeMode.LIGHT
-
     val storedThemeMode = remember(wallpaperKey) {
         WidgetWallpaperStore.loadThemeMode(wallpaperKey)
     }
@@ -236,7 +236,6 @@ fun WidgetCustomizeOverlay(
     var showSheet by remember { mutableStateOf(false) }
     val sheetShift = remember { Animatable(0f) }
     var sheetHeightPx by remember { mutableFloatStateOf(0f) }
-
     LaunchedEffect(wallpaperKey) {
         // 只有缓存未命中（冷启动直进浮层）才需要读盘
         if (wallpaper != null || !WidgetWallpaperStore.exists(wallpaperKey)) return@LaunchedEffect
@@ -249,7 +248,6 @@ fun WidgetCustomizeOverlay(
             originalCrop = wallpaperCrop
         }
     }
-
     val move = remember { Animatable(0f) }
     val scrim = remember { Animatable(0f) }
     val toolAlpha = remember { Animatable(0f) }
@@ -292,7 +290,6 @@ fun WidgetCustomizeOverlay(
         appearance = originalAppearance
         wallpaperDirty = false
     }
-
     fun cancel() {
         if (closing) return
         revertPreview()
@@ -321,7 +318,6 @@ fun WidgetCustomizeOverlay(
             close(onApply)
         }
     }
-
     LaunchedEffect(Unit) {
         coroutineScope {
             launch {
@@ -343,7 +339,6 @@ fun WidgetCustomizeOverlay(
             }
         }
     }
-
     NavigationBackHandlerFor(
         enabled = true,
         onBackCompleted = {
@@ -351,7 +346,6 @@ fun WidgetCustomizeOverlay(
         },
         onBackCancelled = {},
     )
-
     val source = request.bounds
     var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
     // 源矩形换到本层坐标
@@ -385,7 +379,6 @@ fun WidgetCustomizeOverlay(
             changed
         }
     }
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -393,14 +386,12 @@ fun WidgetCustomizeOverlay(
     ) {
         val screenW = constraints.maxWidth.toFloat()
         val screenH = constraints.maxHeight.toFloat()
-
         val sourceW = if (sourceRect.width > 0f) sourceRect.width else screenW
         val sourceH = if (sourceRect.height > 0f) sourceRect.height else screenW
 
         // 只位移不缩放：落位后仍是原尺寸，用户改的是这张小部件本身，不是它的放大稿
         val targetLeft = (screenW - sourceW) / 2f
         val targetTop = (screenH - sourceH) / 2f
-
         Box(
             modifier = Modifier.fillMaxSize().layerBackdrop(
                 glassBackdrop,
@@ -474,7 +465,6 @@ fun WidgetCustomizeOverlay(
                 },
             )
         }
-
         }
 
         // 顶栏：取消 / 应用
@@ -577,7 +567,6 @@ fun WidgetCustomizeOverlay(
             val target = if (showSheet) sheetHeightPx / 2f else 0f
             sheetShift.animateTo(target, tween(320, easing = CustomizePageEasing))
         }
-
         WidgetCustomizeSheet(
             visible = showSheet,
             liquidGlassBackdrop = glassBackdrop,
@@ -609,6 +598,7 @@ private fun WidgetChromeCapsule(
         InteractiveHighlight(
             animationScope = animationScope,
             isDark = { GlassEnvironment.isDark },
+            useGlassLight = { AppMaterialSettings.glassEffectsEnabled() },
         )
     }
     val glassEffectsOn = AppMaterialSettings.glassEffectsEnabled()
@@ -636,44 +626,52 @@ private fun WidgetChromeCapsule(
     }
     val capsuleSurface: (androidx.compose.ui.graphics.drawscope.DrawScope.() -> Unit)? =
         if (glassEffectsOn) null else ({ drawRect(containerColor.copy(AppMaterialSettings.solidSurfaceAlpha(0.8f))) })
-    Box(
-        modifier = Modifier
-            .width(84.dp)
-            .height(40.dp)
-            .drawBackdrop(
-                backdrop = backdrop,
-                shape = { capsuleShape },
-                effects = capsuleEffects,
-                layerBlock = {
-                    val progress = highlight.pressProgress
-                    val scale = 1f + 2f.dp.toPx() / 40.dp.toPx() * progress
-                    scaleX = scale
-                    scaleY = scale
-                    val offset = highlight.offset
-                    translationX = size.minDimension * 0.05f * offset.x / size.maxDimension
-                    translationY = size.minDimension * 0.05f * offset.y / size.maxDimension
-                },
-                onDrawSurface = capsuleSurface,
+    ProvideGlassPressLight(highlight) {
+        Box(
+            modifier = Modifier
+                .width(84.dp)
+                .height(40.dp)
+                .drawBackdrop(
+                    backdrop = backdrop,
+                    shape = { capsuleShape },
+                    effects = capsuleEffects,
+                    layerBlock = {
+                        val drag = computeDragTransform(
+                            width = size.width,
+                            height = size.height,
+                            fraction = 1f,
+                            pressProgress = highlight.pressProgress,
+                            offset = highlight.offset,
+                            shapeAspectRatio = 1f,
+                        )
+                        scaleX = drag.scaleX
+                        scaleY = drag.scaleY
+                        translationX = drag.translationX
+                        translationY = drag.translationY
+                    },
+                    onDrawSurface = capsuleSurface,
+                    melt = glassEffectsOn,
+                )
+                .clickable(
+                    interactionSource = null,
+                    indication = null,
+                    role = Role.Button,
+                    onClick = {
+                        hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
+                        onClick()
+                    }
+                )
+                .then(highlight.modifier)
+                .then(highlight.gestureModifier),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = text,
+                color = Color.White,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Medium
             )
-            .clickable(
-                interactionSource = null,
-                indication = null,
-                role = Role.Button,
-                onClick = {
-                    hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
-                    onClick()
-                }
-            )
-            .then(highlight.modifier)
-            .then(highlight.gestureModifier),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = text,
-            color = Color.White,
-            fontSize = 16.sp,
-            fontWeight = FontWeight.Medium
-        )
+        }
     }
 }
 
@@ -707,7 +705,6 @@ private fun WidgetToolButton(
         )
     }
 }
-
 
 /** 小部件自定义面板：标准 bottom sheet，内容沿用深色主题与两个滑杆。 */
 @Composable

@@ -33,6 +33,8 @@ import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onPlaced
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
@@ -70,6 +72,13 @@ private object StaticPageRecordKey
 
 /** 页内采样失效口：滚动与折叠由脚手架自动跟踪，页内状态变化需自己上报。 */
 val LocalPageRecordInvalidator = compositionLocalOf<() -> Unit> { {} }
+
+/** 页内坐标不包含外层卡片形变和路由转场的缩放、平移。 */
+internal class DocumentPageLayout(val scrollBehavior: SharedScrollBehavior) {
+    var root: LayoutCoordinates? = null
+}
+
+internal val LocalDocumentPageLayout = compositionLocalOf<DocumentPageLayout?> { null }
 
 /** 任一 [keys] 变化就重录采样层。必须在读得到这些状态的层级声明，键变了本段才会重组。 */
 @Composable
@@ -111,6 +120,7 @@ fun PageHeaderContent(
  * @param endAction 顶栏右侧动作，第三参数为采样层。
  * @param overlay 覆盖整页的浮层，绘制在顶栏之上并跟随页面级模糊。
  * @param headerOverlay 标题下方的固定头部内容，与顶栏按钮共用材质状态。
+ * @param fixedTitleOnly 固定使用折叠标题，不显示顶栏返回按钮。
  */
 @Composable
 fun DocumentPageScaffold(
@@ -124,6 +134,7 @@ fun DocumentPageScaffold(
     endAction: (@Composable (backdropAlpha: Float, shadowAlpha: Float, backdrop: GlassBackdrop) -> Unit)? = null,
     overlay: (@Composable BoxScope.(liquidGlassBackdrop: GlassBackdrop) -> Unit)? = null,
     headerOverlay: (@Composable (backdrop: GlassBackdrop, scrollBehavior: SharedScrollBehavior) -> Unit)? = null,
+    fixedTitleOnly: Boolean = false,
     content: @Composable (scrollBehavior: SharedScrollBehavior, liquidGlassBackdrop: GlassBackdrop) -> Unit,
 ) {
     val nativeChrome = LocalNativeDocumentChrome.current
@@ -149,6 +160,7 @@ fun DocumentPageScaffold(
     // 弹窗采样层统一由 overlayDialogBackdrop 判：分栏宿主提供了整页层就用整页的。
     val pageBackdrop = overlayDialogBackdrop(liquidGlassBackdrop)
     val scrollBehavior = rememberSharedScrollBehavior()
+    val pageLayout = remember(scrollBehavior) { DocumentPageLayout(scrollBehavior) }
     val docMustRecord: () -> Boolean = remember(scrollBehavior, mustRecord) {
         var lastHeightOffset = Float.NaN
         var lastScrolled = Float.NaN
@@ -181,6 +193,7 @@ fun DocumentPageScaffold(
     CompositionLocalProvider(
         // 页内滚动容器用 Modifier.scrollEdge(state) 接到这份状态上，材质判据只认它。
         LocalScrollEdgeState provides scrollBehavior.edge,
+        LocalDocumentPageLayout provides pageLayout,
         LocalPageRecordInvalidator provides invalidatePageRecord,
     ) {
         // 全站统一的材质判据：按钮玻璃与阴影都从这里取值。
@@ -192,7 +205,7 @@ fun DocumentPageScaffold(
                 .consumeWindowInsets(PaddingValues(top = nativeBarInset)),
             topBar = {},
         ) { paddingValues ->
-            Box(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.fillMaxSize().onPlaced { pageLayout.root = it }) {
                 val pageScope = this
 
                 // 采样层只包内容：顶栏按钮与浮层在层外，避免玻璃采样到自身。
@@ -220,28 +233,25 @@ fun DocumentPageScaffold(
                 ) {
                     ProgressiveBlurTopBar(
                         backdrop = liquidGlassBackdrop,
-                        // 有头部组件时加高糊带，先盖住组件再淡出。
-                        height = if (headerOverlay == null) {
-                            Dp.Unspecified
-                        } else {
-                            PageBlurBaseHeight +
-                                (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() -
-                                    nativeBarInset).coerceAtLeast(0.dp) +
-                                HeaderComponentBlurExtra
-                        },
+                        // 固定小标题没有大标题占位，无状态栏时也不能让默认糊带盖住首行。
+                        height = if (headerOverlay != null || fixedTitleOnly) {
+                            val barHeight = if (headerOverlay != null) PageBlurBaseHeight + HeaderComponentBlurExtra
+                            else CollapsibleTopAppBarDefaults.CollapsedHeight + 12.dp
+                            barHeight + (WindowInsets.statusBars.asPaddingValues().calculateTopPadding() -
+                                nativeBarInset).coerceAtLeast(0.dp)
+                        } else Dp.Unspecified,
                         topInsetAdjustment = nativeBarInset,
                         noTopStatusBar = hostVerticalBarEdge(),
                     ) {
                         CollapsibleTopAppBar(
                             title = title,
                             largeTitle = title,
-                            // 平板右栏的标题锁定为折叠态。
-                            showLargeTitle = if (paneChrome.forceCollapsedTitle) false else null,
+                            showLargeTitle = if (fixedTitleOnly || paneChrome.forceCollapsedTitle) false else null,
                             modifier = Modifier,
                             scrollBehavior = scrollBehavior,
                             materialState = material,
                             contentPadding = {},
-                            startAction = if (showNavigationActions && paneChrome.showBackButton) {
+                            startAction = if (!fixedTitleOnly && showNavigationActions && paneChrome.showBackButton) {
                                 { backdropAlpha, shadowAlpha ->
                                     IconButton(
                                         onClick = onBack,

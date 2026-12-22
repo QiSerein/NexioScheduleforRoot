@@ -1,6 +1,7 @@
 package com.haooz.chedule.ui.activities
 
-import androidx.compose.foundation.background
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -11,7 +12,6 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -36,6 +36,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -46,7 +47,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
@@ -72,10 +72,14 @@ import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.components.overlayCardColor
 import com.haooz.chedule.ui.utils.AppMaterialSettings
+import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.chedule.ui.utils.TransitionLayerImage
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT_CARD
+import com.haooz.nexioui.motion.morphDimAlpha
+import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.button.FlatIconButton
@@ -84,8 +88,6 @@ import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.nexioui.button.FlatTextButton
-import com.haooz.nexioui.dropdown.DropdownColors
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.icon.NexioIcons
@@ -131,7 +133,7 @@ private const val PANEL_CORNER_DP = 34f
 private const val ENTRY_CORNER_DP = 20f
 
 /** 通知外观只是个小面板，形变按全屏基准提速，背景快照时长在路由侧同步换算。 */
-const val REMINDER_APPEARANCE_MORPH_SPEED = 1.25f
+const val REMINDER_APPEARANCE_MORPH_SPEED = 1.12f
 
 /** 「通知外观」浮层的宿主状态：页面写入入口与能力信息，浮层从中读取。 */
 @Stable
@@ -189,6 +191,11 @@ class ReminderAppearanceHost {
         mounted = false
     }
 
+    /** 收起途中被点回：退出取消，恢复「已挂载」态，之后 close() 才能再次触发退出。 */
+    fun onReopened() {
+        mounted = true
+    }
+
     fun markSettled() {
         if (!panelSettled) panelSettled = true
     }
@@ -214,7 +221,10 @@ class ReminderAppearanceHost {
 fun ReminderAppearanceLayer(
     host: ReminderAppearanceHost,
     glassBackdrop: LayerBackdrop? = null,
-    onExitStart: () -> Unit = {},
+    /** 背景缩放/模糊由 morph 统一驱动，这里只做转接（模糊传像素目标值）。 */
+    backgroundScale: Animatable<Float, AnimationVector1D>? = null,
+    backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
+    backgroundBlurTarget: Float = 0f,
     onClosed: () -> Unit = {},
 ) {
     var panelSize by remember(host.session) { mutableStateOf(IntSize.Zero) }
@@ -267,7 +277,9 @@ fun ReminderAppearanceLayer(
                         panelBounds = panelBounds,
                         onPanelSizeChanged = { panelSize = it },
                         glassBackdrop = glassBackdrop,
-                        onExitStart = onExitStart,
+                        backgroundScale = backgroundScale,
+                        backgroundBlur = backgroundBlur,
+                        backgroundBlurTarget = backgroundBlurTarget,
                         onClosed = onClosed,
                     )
                 }
@@ -285,7 +297,9 @@ private fun MorphingPanel(
     panelBounds: Rect,
     onPanelSizeChanged: (IntSize) -> Unit,
     glassBackdrop: LayerBackdrop?,
-    onExitStart: () -> Unit,
+    backgroundScale: Animatable<Float, AnimationVector1D>?,
+    backgroundBlur: Animatable<Float, AnimationVector1D>?,
+    backgroundBlurTarget: Float,
     onClosed: () -> Unit,
 ) {
     val density = LocalDensity.current
@@ -317,14 +331,27 @@ private fun MorphingPanel(
         screenHeight = panelSize.height.toFloat(),
         screenCornerRadius = panelCorner,
         startCornerRadiusDp = ENTRY_CORNER_DP,
-        onBackStart = onExitStart,
+        onBackStart = {},
         onBack = {
             host.finish()
             onClosed()
         },
+        onReopen = { host.onReopened() },
         autoStart = started,
+        predictiveBackEnabled = { PredictiveBackSettings.enabled },
         speed = REMINDER_APPEARANCE_MORPH_SPEED,
     )
+
+    // 背景模糊/缩放由 morph 统一驱动（含续开、打断），这里只做转接。
+    if (backgroundScale != null && backgroundBlur != null) {
+        LaunchedEffect(morph) {
+            snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
+                .collect { (scale, blur) ->
+                    backgroundScale.snapTo(scale)
+                    backgroundBlur.snapTo(blur * backgroundBlurTarget)
+                }
+        }
+    }
 
     // 先停在入口行大小，等源行隐藏、快照就位后再放行展开。
     LaunchedEffect(Unit) {
@@ -340,7 +367,8 @@ private fun MorphingPanel(
     }
 
     // 压暗色值与其它形变页一致：深色用 0xFF2C2C2C。
-    val dimColor = if (isAppDarkTheme()) Color(0xFF2C2C2C) else Color.Black
+    val dimDark = isAppDarkTheme()
+    val dimColor = if (dimDark) Color(0xFF2C2C2C) else Color.Black
     // 面板底色与 bottomsheet 一致：莫奈取 surfaceContainer，否则沿用硬编码。
     val panelColor = if (NexioTheme.isDynamicColor) NexioTheme.colorScheme.surfaceContainer
     else if (isAppDarkTheme()) Color(0xFF1E1E1E) else Color(0xFFF2F2F2)
@@ -348,7 +376,7 @@ private fun MorphingPanel(
         modifier = Modifier
             .fillMaxSize()
             .drawBehind {
-                val alpha = morph.state.value.bgAlpha
+                val alpha = morph.state.value.bgAlpha.morphDimAlpha(dimDark, MORPH_BACKGROUND_DIM_LIGHT_CARD)
                 if (alpha > 0.001f) drawRect(dimColor.copy(alpha = alpha))
             }
             .pointerInput(Unit) { detectTapGestures { host.close() } },
@@ -357,6 +385,8 @@ private fun MorphingPanel(
     Box(
         modifier = panelModifier
             .onSizeChanged { onPanelSizeChanged(it) }
+            // 收起途中点源行：命中区与 card 同在面板本地坐标系，退出倒着走回全开
+            .morphReopenOnCardTap(morph)
             .graphicsLayer {
                 val s = morph.state.value
                 transformOrigin = TransformOrigin(s.anchorX, 0.5f)
@@ -375,7 +405,9 @@ private fun MorphingPanel(
                 shape = ContinuousRoundedRectangle(radius.dp)
                 clip = true
             }
-            .background(panelColor)
+            .morphSnapshotBackground(
+                morph, host.entrySnapshot, panelColor, ContinuousRoundedRectangle(ENTRY_CORNER_DP.dp),
+            )
             // 与 bottomsheet 同一道高光描边：圆角逐帧跟随形变，底部略提亮。
             .sheetRimHighlight(
                 isDark = isAppDarkTheme(),
@@ -396,24 +428,6 @@ private fun MorphingPanel(
                 indication = null,
             ) {},
     ) {
-        // 入口行快照：容器缩到行宽时，这块正好是一行大小。
-        host.entrySnapshot?.let { shot ->
-            val aspect = remember(shot, card, panelSize) {
-                if (card.height > 0f) panelSize.width / card.height else 0f
-            }
-            if (aspect > 0f) {
-                TransitionLayerImage(
-                    snapshot = shot,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .aspectRatio(aspect)
-                        .graphicsLayer { alpha = morph.state.value.snapshotAlpha },
-                    contentScale = ContentScale.Crop,
-                )
-            }
-        }
-
         // 高度变化走卡片标准弹簧，外层背景/裁切每帧跟随实际高度。
         Box(
             modifier = Modifier
@@ -451,14 +465,6 @@ private fun ReminderAppearancePanel(
 
     // 无材质档不挂玻璃：采一个从未录过的层只会得到透明。
     val glass = glassBackdrop?.takeIf { !AppMaterialSettings.isNoneTier() }
-    val dropdownColors = if (glass != null) {
-        DropdownDefaults.dropdownColors(
-            containerColor = Color.Transparent,
-            selectedContainerColor = Color.Transparent,
-        )
-    } else {
-        DropdownDefaults.dropdownColors()
-    }
     // 卡片配色跟所有 bottom sheet 统一。
     val cardColors = CardDefaults.defaultColors(
         color = overlayCardColor(),
@@ -656,7 +662,6 @@ private fun ReminderAppearancePanel(
                         collapseOnSelection = true,
                         renderInRootScaffold = false,
                         liquidGlassBackdrop = glass,
-                        dropdownColors = dropdownColors,
                         onExpandedChange = onMenuExpanded,
                     )
                     if (effectiveStyle == REMINDER_STYLE_ISLAND) {
@@ -684,7 +689,6 @@ private fun ReminderAppearancePanel(
                         if (effectiveStyle == REMINDER_STYLE_ISLAND) {
                             SlotRow(
                                 backdrop = glass,
-                                colors = dropdownColors,
                                 onMenuExpanded = onMenuExpanded,
                                 title = if (isHyperIsland) {
                                     ReminderStr.superIslandLeft()
@@ -699,7 +703,6 @@ private fun ReminderAppearancePanel(
                             )
                             SlotRow(
                                 backdrop = glass,
-                                colors = dropdownColors,
                                 onMenuExpanded = onMenuExpanded,
                                 title = if (isHyperIsland) {
                                     ReminderStr.superIslandRight()
@@ -715,7 +718,6 @@ private fun ReminderAppearancePanel(
                             if (isHyperIsland) {
                                 SlotRow(
                                     backdrop = glass,
-                                    colors = dropdownColors,
                                     onMenuExpanded = onMenuExpanded,
                                     title = ReminderStr.islandAod(),
                                     summary = ReminderStr.islandAodSummary(),
@@ -728,7 +730,6 @@ private fun ReminderAppearancePanel(
                             } else {
                                 SlotRow(
                                     backdrop = glass,
-                                    colors = dropdownColors,
                                     onMenuExpanded = onMenuExpanded,
                                     title = ReminderStr.inClassDynamicIslandRight(),
                                     selected = islandInClassRightMode,
@@ -741,7 +742,6 @@ private fun ReminderAppearancePanel(
                         } else if (effectiveStyle == REMINDER_STYLE_LIVE) {
                             SlotRow(
                                 backdrop = glass,
-                                colors = dropdownColors,
                                 onMenuExpanded = onMenuExpanded,
                                 title = ReminderStr.liveRightSide(),
                                 selected = liveRightMode,
@@ -789,7 +789,6 @@ private fun ReminderAppearancePanel(
                         collapseOnSelection = true,
                         renderInRootScaffold = false,
                         liquidGlassBackdrop = glass,
-                        dropdownColors = dropdownColors,
                         onExpandedChange = onMenuExpanded,
                     )
                     CardExpand(visible = labelScope != ClassroomLabel.SCOPE_OFF) {
@@ -820,7 +819,6 @@ private fun ReminderAppearancePanel(
                             collapseOnSelection = true,
                             renderInRootScaffold = false,
                             liquidGlassBackdrop = glass,
-                            dropdownColors = dropdownColors,
                             onExpandedChange = onMenuExpanded,
                         )
                         ArrowPreference(
@@ -902,7 +900,6 @@ private fun SlotRow(
     title: String,
     selected: Int,
     backdrop: GlassBackdrop?,
-    colors: DropdownColors,
     onMenuExpanded: (Boolean) -> Unit,
     onSelect: (Int) -> Unit,
     summary: String? = null,
@@ -926,7 +923,6 @@ private fun SlotRow(
         collapseOnSelection = true,
         renderInRootScaffold = false,
         liquidGlassBackdrop = backdrop,
-        dropdownColors = colors,
         onExpandedChange = onMenuExpanded,
     )
 }

@@ -78,8 +78,6 @@ import com.haooz.nexioui.basiccomponent.BasicComponent
 import com.haooz.nexioui.basiccomponent.BasicComponentDefaults
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
-import com.haooz.nexioui.dropdown.DropdownColors
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import com.haooz.nexioui.scaffold.Scaffold
@@ -259,7 +257,6 @@ private suspend fun buildBackupData(scope: BackupScope, scheduleName: String): M
                 "schedule_name" to scheduleName,
                 "semester_settings" to mapOf(
                     "class_start_time" to repository.getClassStartTime(scheduleName),
-                    "current_week" to repository.getCurrentWeek(scheduleName),
                     "total_weeks" to repository.getTotalWeeks(scheduleName),
                     "smart_weekend" to repository.getSmartWeekend(scheduleName),
                     "show_non_current_week" to repository.getShowNonCurrentWeek(scheduleName),
@@ -464,10 +461,14 @@ private class BackupCenterState(
             val cloudResult = if (toCloud) webDav.backupAllData(CourseRepository()) else null
             busy = null
             val lines = buildList {
-                localResult?.fold(
-                    onSuccess = { add(BackupStr.backupLocalOk()) },
-                    onFailure = { add(BackupStr.backupLocalFailedN(it.message ?: BackupStr.formatError())) },
-                )
+                localResult?.let { result ->
+                    add(
+                        result.fold(
+                            onSuccess = { BackupStr.backupLocalOk() },
+                            onFailure = { BackupStr.backupLocalFailedN(it.message ?: BackupStr.formatError()) },
+                        ),
+                    )
+                }
                 when (cloudResult) {
                     is BackupResult.Success -> add(BackupStr.backupCloudOk())
                     is BackupResult.Error -> add(BackupStr.backupCloudFailedN(cloudResult.message))
@@ -648,11 +649,6 @@ fun BackupCenterScreen(
     LaunchedEffect(scheduleNames) {
         if (state.scheduleName !in scheduleNames) state.scheduleName = scheduleNames.firstOrNull().orEmpty()
     }
-
-    val dropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
     val latest = state.records.firstOrNull()
     val days = latest?.let { daysSince(it.stamp) }
     val headline = when {
@@ -757,7 +753,6 @@ fun BackupCenterScreen(
                             ),
                             collapseOnSelection = true,
                             liquidGlassBackdrop = liquidGlassBackdrop,
-                            dropdownColors = dropdownColors,
                         )
                         OptionDropdownMenu(
                             title = BackupStr.backupModeLabel(),
@@ -779,7 +774,6 @@ fun BackupCenterScreen(
                             enabled = state.target == BackupTarget.Local,
                             collapseOnSelection = true,
                             liquidGlassBackdrop = liquidGlassBackdrop,
-                            dropdownColors = dropdownColors,
                         )
                         OptionDropdownMenu(
                             title = BackupStr.selectSchedule(),
@@ -803,7 +797,6 @@ fun BackupCenterScreen(
                                 scheduleNames.isNotEmpty(),
                             collapseOnSelection = true,
                             liquidGlassBackdrop = liquidGlassBackdrop,
-                            dropdownColors = dropdownColors,
                         )
                     }
                 }
@@ -830,7 +823,6 @@ fun BackupCenterScreen(
                                 RecordRow(
                                     record = record,
                                     backdrop = liquidGlassBackdrop,
-                                    dropdownColors = dropdownColors,
                                     onRestore = { state.requestRestore(record) },
                                     onDelete = { state.pendingDelete = record },
                                 )
@@ -841,7 +833,6 @@ fun BackupCenterScreen(
                                     RecordRow(
                                         record = record,
                                         backdrop = liquidGlassBackdrop,
-                                        dropdownColors = dropdownColors,
                                         onRestore = { state.requestRestore(record) },
                                         onDelete = { state.pendingDelete = record },
                                     )
@@ -936,7 +927,6 @@ fun BackupCenterScreen(
 private fun RecordRow(
     record: BackupRecord,
     backdrop: com.haooz.softglass.backdrop.GlassBackdrop?,
-    dropdownColors: DropdownColors,
     onRestore: () -> Unit,
     onDelete: () -> Unit,
 ) {
@@ -951,7 +941,6 @@ private fun RecordRow(
         ),
         collapseOnSelection = true,
         liquidGlassBackdrop = backdrop,
-        dropdownColors = dropdownColors,
     )
 }
 

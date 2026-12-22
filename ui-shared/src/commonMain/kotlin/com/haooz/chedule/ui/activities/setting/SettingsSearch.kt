@@ -2,7 +2,6 @@ package com.haooz.chedule.ui.activities.setting
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -47,6 +46,7 @@ import com.haooz.chedule.i18n.ReminderStr
 import com.haooz.chedule.i18n.SchedStr
 import com.haooz.chedule.i18n.SettingsStr
 import com.haooz.chedule.i18n.TimeCfgStr
+import com.haooz.chedule.ui.components.LazyPageEmptyState
 import com.haooz.chedule.ui.components.text.material.Text
 import com.haooz.chedule.ui.navigation.AppRoute
 import com.haooz.chedule.ui.utils.AppMaterialSettings
@@ -57,6 +57,7 @@ import com.haooz.softglass.backdrop.GlassBackdrop
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.searchbar.InputField
 import com.haooz.nexioui.searchbar.SearchBar
+import com.haooz.nexioui.icon.extended.Search
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.Close
 import com.haooz.nexioui.scrolledge.LocalScrollEdgeState
@@ -112,6 +113,11 @@ private val NoGlassAlpha: () -> Float = { 0f }
 internal fun SettingsSearchHeader(
     state: SettingsSearchState,
     backdrop: GlassBackdrop,
+    /**
+     * 栈上已压子页时为 true。此时搜索框自身的返回拦截要让位给路由栈：
+     * 预测性返回处理器按 LIFO 抢占，搜索框后注册会盖过 NavStack，不松开就会把返回手势吃掉。
+     */
+    deferBackToStack: Boolean = false,
 
 ) {
     val glassDisabled = AppMaterialSettings.isNoneTier()
@@ -129,7 +135,7 @@ internal fun SettingsSearchHeader(
     SettingsSearchField(
         query = state.query,
         onQueryChange = { state.query = it },
-        expanded = state.expanded,
+        expanded = state.expanded && !deferBackToStack,
         onExpandedChange = { state.expanded = it },
         backdrop = if (glassDisabled) null else backdrop,
         backdropAlpha = glassAlpha(),
@@ -785,18 +791,7 @@ internal fun SettingsSearchResults(
     ) {
         if (query.isNotBlank() && groups.isEmpty()) {
             item(key = "search_empty") {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 48.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        text = SettingsStr.searchNoResults(),
-                        fontSize = 15.sp,
-                        color = NexioTheme.colorScheme.onSurfaceVariantSummary,
-                    )
-                }
+                LazyPageEmptyState(NexioIcons.Search, SettingsStr.searchNoResults(), CommonStr.searchHint())
             }
         }
         groups.forEach { (group, entries) ->

@@ -1,0 +1,242 @@
+# NexioSchedule baseline profile.
+# 通配符约定：
+#   <Facade>Kt**->**(**)**   文件门面类及其全部嵌套 lambda / 状态类
+#   <package>/**->**(**)**    包内全部类（含嵌套类与 ComposableSingletons 单例）
+
+# ── 启动与宿主 ──────────────────────────────────────────────────────────────
+HSPLcom/haooz/chedule/NexioApplication**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/MainActivity**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/ComposableSingletons$MainActivityKt**->**(**)**
+
+# ── 主界面 / 课表页 / 今日页（含设置形变浮层与全屏浮层挂载） ─────────────────
+HSPLcom/haooz/chedule/ui/activities/main/**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/classschedule/**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/today/**->**(**)**
+
+# ── 切换课表页 ──────────────────────────────────────────────────────────────
+HSPLcom/haooz/chedule/ui/activities/SwitchScheduleScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/ComposableSingletons$SwitchScheduleScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/SemesterPreviewTarget**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/BottomBarItemEntry**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/BottomBarDragSelectState**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/TabletSwitchSchedulePaneKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ComposableSingletons$TabletSwitchSchedulePaneKt**->**(**)**
+
+# ── 学期课表预览页 ──────────────────────────────────────────────────────────
+HSPLcom/haooz/chedule/ui/screens/SemesterSchedulePreviewScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ComposableSingletons$SemesterSchedulePreviewScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/PreviewCardSpan**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/PreviewSectionRow**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/PreviewSlot**->**(**)**
+
+# ── 设置页（含设置搜索、平板双栏设置） ───────────────────────────────────────
+HSPLcom/haooz/chedule/ui/activities/setting/**->**(**)**
+
+# ── 捐赠支持页 ──────────────────────────────────────────────────────────────
+HSPLcom/haooz/chedule/ui/activities/AppreciateAuthorScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/ComposableSingletons$AppreciateAuthorScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/DonationLoadState**->**(**)**
+HSPLcom/haooz/chedule/data/platform/AppreciationFetcher**->**(**)**
+HSPLcom/haooz/chedule/data/platform/AppreciationItem**->**(**)**
+HSPLcom/haooz/chedule/data/platform/AppreciationsPage**->**(**)**
+
+# ── 课程卡片全屏浮层（展开 / 并排态 ⇄ 列表态切换） ───────────────────────────
+HSPLcom/haooz/chedule/ui/screens/ExpandOverlayKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ExpandAxisMode**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/CourseExpandRequest**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ExpandCardChain**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/CardMode**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/OverlapEntry**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/OverlapLayout**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/SectionMark**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ScaleCompensatedBackdrop**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ExpandClock**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ExpandMotion**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/CardMotion**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/OverlapHandoff**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/SpreadProgress**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ClipRect**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/RevealFrame**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/MorphFrame**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/MorphGeometry**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ExpandClipShape**->**(**)**
+
+# ── 天气页（天气详情 / 趋势 / 弹层 / 动效 / 着色器 / 数据层） ────────────────
+HSPLcom/haooz/chedule/ui/activities/weather/**->**(**)**
+HSPLcom/haooz/chedule/weather/**->**(**)**
+HSPLcom/haooz/chedule/data/platform/OkHttpHttpService**->**(**)**
+HSPLcom/haooz/chedule/data/platform/HttpService**->**(**)**
+
+# ── 更新日志页 ──────────────────────────────────────────────────────────────
+HSPLcom/haooz/chedule/ui/activities/ChangelogScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/ComposableSingletons$ChangelogScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/ChangelogCardContent**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/ChangelogRevealShape**->**(**)**
+HSPLcom/haooz/chedule/ui/data/ChangelogDataKt**->**(**)**
+HSPLcom/haooz/chedule/ui/data/ChangelogEntry**->**(**)**
+
+# ── BottomSheet 底部弹层（添加/编辑课程、日程重复、外观自定义、假期、小组件） ──
+# 底座 BlurBottomSheet / BlurBottomSheetTablet 由下方 NexioUI blurbottomsheet 通配覆盖；
+# WatchSyncSheet / WeatherSheets 分别落在 ui/components/** 与 ui/activities/weather/**。
+HSPLcom/haooz/chedule/ui/screens/AddEditCourseBottomSheetKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/AgendaRepeatSheetsKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/AgendaEditContentKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/AgendaFormState**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/CustomizeAppearanceSheetsKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/AppearanceDraft**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/HolidaySettingsScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/ComposableSingletons$HolidaySettingsScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/WidgetCustomizeOverlayKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/WidgetCustomizeRequest**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/WidgetGlassSpec**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/WidgetWallpaper**->**(**)**
+
+# ── 课表管理页（课程列表 / 增删改 / 编辑页与添加弹窗） ──────────────────────────
+HSPLcom/haooz/chedule/ui/activities/CourseManageScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/ComposableSingletons$CourseManageScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/CourseCardHitRegistry**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/TabletCourseManagePaneKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ComposableSingletons$TabletCourseManagePaneKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/CourseEditScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ComposableSingletons$CourseEditScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/AddCourseDialogKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/ComposableSingletons$AddCourseDialogKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/AddCourseFormState**->**(**)**
+
+# ── 编辑作息页（时间配置编辑 / 课程时间与作息方案管理） ────────────────────────
+HSPLcom/haooz/chedule/ui/screens/TimeConfigEditScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/screens/OverlapCheck**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/CourseTimeSettingsScreenKt**->**(**)**
+HSPLcom/haooz/chedule/ui/activities/TimeConfigCardBounds**->**(**)**
+
+# ── 页面共享 UI / 工具 / 导航 / 主题 / 多语言 / 资源 ─────────────────────────
+HSPLcom/haooz/chedule/ui/components/**->**(**)**
+HSPLcom/haooz/chedule/ui/utils/**->**(**)**
+HSPLcom/haooz/chedule/ui/navigation/**->**(**)**
+HSPLcom/haooz/chedule/ui/theme/**->**(**)**
+HSPLcom/haooz/chedule/ui/glass/**->**(**)**
+HSPLcom/haooz/chedule/i18n/**->**(**)**
+HSPLcom/haooz/chedule/uishared/resources/**->**(**)**
+HSPLcom/haooz/chedule/viewmodel/**->**(**)**
+
+# ── 数据层（模型 / 外观 / 仓库 / 存储 / 节假日 / 日期） ──────────────────────
+HSPLcom/haooz/chedule/data/model/**->**(**)**
+HSPLcom/haooz/chedule/data/appearance/**->**(**)**
+HSPLcom/haooz/chedule/data/repo/**->**(**)**
+HSPLcom/haooz/chedule/data/storage/**->**(**)**
+HSPLcom/haooz/chedule/data/holiday/**->**(**)**
+HSPLcom/haooz/chedule/data/util/**->**(**)**
+HSPLcom/haooz/chedule/data/NativePixels**->**(**)**
+HSPLcom/haooz/chedule/data/WallpaperStore**->**(**)**
+HSPLcom/haooz/chedule/data/backup/ScheduleCodecKt**->**(**)**
+HSPLcom/haooz/chedule/data/campus/CampusPackRuntime**->**(**)**
+HSPLcom/haooz/chedule/data/platform/NoticeFetcher**->**(**)**
+HSPLcom/haooz/chedule/data/db/ScheduleQueries$SelectCoursesOfQuery**->**(**)**
+
+# ── 后台任务（提醒 / MCP / 穿戴 / 小组件 / AI 脚本） ─────────────────────────
+HSPLcom/haooz/chedule/data/ai/AiEduScriptStore$load$2;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/chedule/data/db/ScheduleQueries$SelectCoursesOfQuery;->execute(Lkotlin/jvm/functions/Function1;)Lapp/cash/sqldelight/db/QueryResult$Value;
+HSPLcom/haooz/chedule/mcp/AndroidCloudMcpController;-><clinit>()V
+HSPLcom/haooz/chedule/mcp/CloudMcpClient$rpc$2;->invoke(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/chedule/mcp/CloudMcpClient$rpc$2;->invokeSuspend$com$haooz$nexioui$navigationback$NavigationBack_androidKt$rememberNavigationBack$1$1(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/chedule/mcp/CloudMcpClient$rpc$2;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/chedule/mcp/CloudMcpPrefs$load$2;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/chedule/mcp/CloudMcpPrefs;-><clinit>()V
+HSPLcom/haooz/chedule/reminder/ClassDndHelper;->cancelClassDndAlarms(Landroid/content/Context;Landroid/app/AlarmManager;)V
+HSPLcom/haooz/chedule/reminder/ClassDndHelper;->cancelOne(Landroid/content/Context;Landroid/app/AlarmManager;ILjava/lang/String;)V
+HSPLcom/haooz/chedule/reminder/ClassDndHelper;->dndPendingIntent(ILandroid/content/Context;Ljava/lang/String;)Landroid/app/PendingIntent;
+HSPLcom/haooz/chedule/reminder/ClassDndHelper;->scheduleClassDndAlarms(Landroid/content/Context;Landroid/app/AlarmManager;)V
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->cancelAllAlarms(Landroid/content/Context;Landroid/app/AlarmManager;)V
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->doStartReminderService(Landroid/content/Context;Lcom/haooz/chedule/data/repo/CourseRepository;Z)Z
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->getTodayCourses()Ljava/util/List;
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->isSemesterStarted(Lcom/haooz/chedule/data/repo/CourseRepository;)Z
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->rescheduleNow(Landroid/content/Context;)Z
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->resolveDaySchedule(Z)Lcom/haooz/chedule/data/repo/DayScheduleResolver$DayScheduleResolution;
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->scheduleNextDayAlarm(Landroid/content/Context;Lcom/haooz/chedule/data/repo/CourseRepository;Landroid/app/AlarmManager;)V
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->scheduleNextWidgetRefresh(Landroid/content/Context;Landroid/app/AlarmManager;)V
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->setExactOrInexactAlarm(Landroid/app/AlarmManager;JLandroid/app/PendingIntent;)V
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->startReminderService(Landroid/content/Context;)V
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->startReminderServiceLocked(Landroid/content/Context;Lcom/haooz/chedule/data/repo/CourseRepository;Z)V
+HSPLcom/haooz/chedule/reminder/CourseReminderHelper;->writeRcSet(Ljava/lang/String;Ljava/util/Set;)V
+HSPLcom/haooz/chedule/wearable/WearableScheduleSync;->init(Landroid/content/Context;)V
+HSPLcom/haooz/chedule/wearable/WearableScheduleSync;->tryResolveNode()V
+HSPLcom/haooz/chedule/widget/WidgetMonetColors$$ExternalSyntheticApiModelOutline0;->m(Landroid/graphics/RenderEffect;Landroid/graphics/RenderEffect;)Landroid/graphics/RenderEffect;
+HSPLcom/haooz/chedule/widget/WidgetUpdateCache;->updateInstalledWidgets(Landroid/content/Context;)V
+
+# ── SoftGlass 液态玻璃管线（背景采样 / 融球 / 形状 / 运行时着色器） ──────────
+HSPLcom/haooz/softglass/**->**(**)**
+
+# ── NexioUI 页面首进常驻控件、图标与动效 ────────────────────────────────────
+HSPLcom/haooz/nexioui/background/**->**(**)**
+HSPLcom/haooz/nexioui/basiccomponent/**->**(**)**
+HSPLcom/haooz/nexioui/blurbottomsheet/**->**(**)**
+HSPLcom/haooz/nexioui/button/**->**(**)**
+HSPLcom/haooz/nexioui/card/**->**(**)**
+HSPLcom/haooz/nexioui/cardexpand/**->**(**)**
+HSPLcom/haooz/nexioui/checkbox/**->**(**)**
+HSPLcom/haooz/nexioui/checkboxpreference/**->**(**)**
+HSPLcom/haooz/nexioui/color/**->**(**)**
+HSPLcom/haooz/nexioui/divider/**->**(**)**
+HSPLcom/haooz/nexioui/icon/**->**(**)**
+HSPLcom/haooz/nexioui/iconbutton/**->**(**)**
+HSPLcom/haooz/nexioui/material/**->**(**)**
+HSPLcom/haooz/nexioui/motion/**->**(**)**
+HSPLcom/haooz/nexioui/numberpicker/**->**(**)**
+HSPLcom/haooz/nexioui/overlaydialog/**->**(**)**
+HSPLcom/haooz/nexioui/pressfeedback/**->**(**)**
+HSPLcom/haooz/nexioui/progressbar/**->**(**)**
+HSPLcom/haooz/nexioui/progressindicator/**->**(**)**
+HSPLcom/haooz/nexioui/progressiveblurtopbar/**->**(**)**
+HSPLcom/haooz/nexioui/scaffold/**->**(**)**
+HSPLcom/haooz/nexioui/scrolledge/**->**(**)**
+HSPLcom/haooz/nexioui/scrollhaptic/**->**(**)**
+HSPLcom/haooz/nexioui/searchbar/**->**(**)**
+HSPLcom/haooz/nexioui/smalltitle/**->**(**)**
+HSPLcom/haooz/nexioui/tabletnav/**->**(**)**
+HSPLcom/haooz/nexioui/text/**->**(**)**
+HSPLcom/haooz/nexioui/textbutton/**->**(**)**
+HSPLcom/haooz/nexioui/textfield/**->**(**)**
+HSPLcom/haooz/nexioui/theme/**->**(**)**
+HSPLcom/haooz/nexioui/topappbar/**->**(**)**
+HSPLcom/haooz/nexioui/topbarmaterial/**->**(**)**
+HSPLcom/haooz/nexioui/window/**->**(**)**
+
+# ── NexioUI 交互组件（保留精修热路径） ──────────────────────────────────────
+HSPLcom/haooz/nexioui/capsuleslider/CapsuleSelector$Channel;->advance(F)Z
+HSPLcom/haooz/nexioui/capsuleslider/CapsuleSelector$ensureLoop$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/capsuleslider/CapsuleSelector;->getLeftPx()F
+HSPLcom/haooz/nexioui/dropdown/DragTransform;-><init>(FFFF)V
+HSPLcom/haooz/nexioui/dropdown/DropdownKt$DropdownImpl$5$2$1;->invoke(Ljava/lang/Object;Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/dropdown/DropdownKt$DropdownImpl$5$2$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/dropdown/DropdownPanelDragSelectKt;->computeDragTransform-tZEomGk$default(FFFFJFI)Lcom/haooz/nexioui/dropdown/DragTransform;
+HSPLcom/haooz/nexioui/dropdown/DropdownPanelDragSelectKt;->dropdownPanelSlidingMask$default(Landroidx/compose/ui/Modifier;Lcom/haooz/nexioui/dropdown/DropdownPanelDragSelectState;Landroidx/compose/ui/graphics/Shape;Landroidx/compose/foundation/layout/PaddingValuesImpl;Ljava/lang/Integer;I)Landroidx/compose/ui/Modifier;
+HSPLcom/haooz/nexioui/dropdown/DropdownPanelDragSelectState;->getSubmenuActive$com_haooz_nexioui_nexioui()Z
+HSPLcom/haooz/nexioui/dropdown/DropdownPanelDragSelectState;->updateItemRect$com_haooz_nexioui_nexioui(Lcom/haooz/nexioui/dropdown/DropdownPanelEntry;)V
+HSPLcom/haooz/nexioui/dropdown/DropdownSubmenuPanelKt;->DropdownMenuRowContent(Ljava/lang/String;Ljava/lang/String;Landroidx/compose/runtime/internal/ComposableLambdaImpl;ZZZZLcom/haooz/nexioui/dropdown/DropdownColors;Landroidx/compose/runtime/GapComposer;II)V
+HSPLcom/haooz/nexioui/dropdown/MorphDropdownMenuKt;->MorphDropdownMenu-n745XfY(ZLcom/haooz/softglass/backdrop/GlassBackdrop;Landroidx/compose/ui/Modifier;Landroidx/compose/animation/core/Animatable;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/graphics/vector/ImageVector;FLjava/lang/String;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;FLcom/haooz/softglass/glass/GlassFill;Lcom/haooz/softglass/glass/BarFill;Lcom/haooz/softglass/glass/SoftGlassStyle;Landroidx/compose/runtime/internal/ComposableLambdaImpl;Landroidx/compose/runtime/GapComposer;III)V
+HSPLcom/haooz/nexioui/dropdown/MorphDropdownMenuKt;->MorphDropdownMenuItem(Ljava/lang/String;Lkotlin/jvm/functions/Function0;Landroidx/compose/ui/Modifier;Landroidx/compose/runtime/internal/ComposableLambdaImpl;Ljava/lang/String;ZLandroidx/compose/runtime/internal/ComposableLambdaImpl;Landroidx/compose/runtime/GapComposer;II)V
+HSPLcom/haooz/nexioui/indication/NexioIndication$NexioIndicationInstance;->draw(Landroidx/compose/ui/node/LayoutNodeDrawScope;)V
+HSPLcom/haooz/nexioui/indication/NexioIndication$NexioIndicationInstance;->onAttach()V
+HSPLcom/haooz/nexioui/interaction/DampedDragAnimation$modifier$1;->invoke(Landroidx/compose/ui/input/pointer/PointerInputScope;Lkotlin/coroutines/Continuation;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/interaction/DampedDragAnimation$release$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/interaction/DragGestureInspectorKt$inspectDragGestures$5;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/interaction/InteractiveHighlight$release$1$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/interaction/InteractiveHighlight;-><init>(Lkotlinx/coroutines/CoroutineScope;Lkotlin/jvm/functions/Function2;Lkotlin/jvm/functions/Function0;Lcom/haooz/softglass/shape/ShapeModifiersKt$$ExternalSyntheticLambda0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;I)V
+HSPLcom/haooz/nexioui/interaction/InteractiveHighlight;->getPressProgress()F
+HSPLcom/haooz/nexioui/interaction/InteractiveHighlight;->playPress(Lkotlin/coroutines/jvm/internal/ContinuationImpl;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/interaction/InteractiveHighlight;->playRelease(Lkotlin/coroutines/jvm/internal/ContinuationImpl;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/navigationback/NavigationBackKt;->NavigationBackHandlerFor(ZLkotlin/jvm/functions/Function0;Lkotlin/jvm/functions/Function0;Lcom/haooz/nexioui/navigationback/NavigationBackState;Landroidx/compose/runtime/GapComposer;I)V
+HSPLcom/haooz/nexioui/navstack/NexioNavStackKt;->MainLayerTransition(Lcom/haooz/nexioui/navstack/NavTransitionState;Landroidx/compose/ui/Modifier;FLkotlin/jvm/functions/Function0;Landroidx/compose/runtime/internal/ComposableLambdaImpl;Landroidx/compose/runtime/GapComposer;I)V
+HSPLcom/haooz/nexioui/navstack/SkipDrawNode;->draw(Landroidx/compose/ui/node/LayoutNodeDrawScope;)V
+HSPLcom/haooz/nexioui/overscroll/NexioOverscrollEffect;->applyToFling-BMRW4eQ(JLandroidx/compose/foundation/gestures/ScrollingLogic$onScrollStopped$performFling$1;Lkotlin/coroutines/jvm/internal/ContinuationImpl;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/overscroll/NexioOverscrollEffect;->applyToScroll-Rhakbz0(JILandroidx/compose/foundation/gestures/ScrollingLogic$$ExternalSyntheticLambda0;)J
+HSPLcom/haooz/nexioui/overscroll/NexioOverscrollEffectNode;->measure-3p2s80s(Landroidx/compose/ui/layout/MeasureScope;Landroidx/compose/ui/layout/Measurable;J)Landroidx/compose/ui/layout/MeasureResult;
+HSPLcom/haooz/nexioui/overscroll/NexioOverscrollEffectNode;->updateScrollRange()V
+HSPLcom/haooz/nexioui/overscroll/OverscrollEngine;->setOffset(F)V
+HSPLcom/haooz/nexioui/overscroll/SpringMotionKt$runSettleAnimation$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/slider/SliderKt;->NativeTextField-O59Oxbg(Ljava/lang/String;Lkotlin/jvm/functions/Function1;Landroidx/compose/ui/Modifier;Ljava/lang/String;Landroidx/compose/ui/text/TextStyle;IIIZZLandroidx/compose/foundation/text/KeyboardOptions;ZLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Landroidx/compose/runtime/GapComposer;III)V
+HSPLcom/haooz/nexioui/slider/SliderKt;->ProvideGlassPressLight(Lcom/haooz/nexioui/interaction/InteractiveHighlight;Landroidx/compose/runtime/internal/ComposableLambdaImpl;Landroidx/compose/runtime/GapComposer;I)V
+HSPLcom/haooz/nexioui/slider/SliderKt;->runSettleAnimation(Lcom/haooz/nexioui/overscroll/SpringEngine;FFLkotlin/jvm/functions/Function1;Lkotlin/jvm/functions/Function0;Lkotlin/coroutines/jvm/internal/ContinuationImpl;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/slider/SliderTouchMotion$lifetime$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/switch/SwitchKt$Switch$3$1;->invokeSuspend(Ljava/lang/Object;)Ljava/lang/Object;
+HSPLcom/haooz/nexioui/switch/SwitchKt$Switch$lambda$14$0$$inlined$onDispose$1;->dispose()V

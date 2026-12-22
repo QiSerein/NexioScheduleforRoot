@@ -364,20 +364,12 @@ fun ShiftScheduleScreen(
             Box(Modifier.then(
                 // 门控已保证只在「更多」菜单展开期间挂层，菜单本体逐帧在动
                 if (glassLayersEnabled && topBarLayerWanted) {
-                    Modifier.layerBackdrop(topBarBackdrop)
+                    Modifier.layerBackdrop(topBarBackdrop, alwaysRecord = true)
                 } else Modifier
             )) {
             ScheduleTopBar(
                 visible = true,
-                pagerCurrentPage = pageState.currentPage,
-                currentWeek = c.currentWeek,
-                isHoliday = c.isHoliday,
-                dayRange = c.dayRange,
-                currentDayOfWeek = c.currentDayOfWeek,
-                isCurrentWeek = pageState.currentPage + 1 == c.currentWeek &&
-                    c.currentWeek in 1..c.totalWeeks,
-                weekDates = c.weekDates,
-                isReorganized = c.isReorganized,
+                chrome = c,
                 onOpenSwitchSchedule = c.onOpenSwitchSchedule,
                 onJumpWeek = c.onJumpWeek,
                 onEnterCustomize = c.onEnterCustomize,

@@ -26,6 +26,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -38,20 +40,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color as ComposeColor
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.addOutline
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.model.Course
@@ -71,6 +81,8 @@ import com.haooz.chedule.ui.activities.classschedule.describeSpecialDays
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.text.material.Text as Text
+import com.haooz.nexioui.motion.morphReopenOnCardTap
+import com.haooz.nexioui.motion.morphDimAlpha
 import com.haooz.nexioui.motion.morphClip
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
@@ -79,12 +91,13 @@ import com.haooz.chedule.ui.utils.NativeDocumentEditorChrome
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.NativeDocumentEditorEffect
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.chedule.ui.utils.TransitionLayerImage
-import com.haooz.chedule.ui.utils.TransitionLayerSnapshot
+import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
+import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
+import com.haooz.softglass.shape.Continuity
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
 import kotlin.time.Clock
 import com.haooz.nexioui.button.Button
@@ -204,6 +217,9 @@ fun TimeConfigEditScreen(
     routineId: Long,
     onBackStart: () -> Unit = {},
     onBack: () -> Unit,
+    /** 非空时把 morph 算好的背景缩放/模糊转进宿主的这两个值（主界面模糊也读它们）。 */
+    backgroundScale: Animatable<Float, AnimationVector1D>? = null,
+    backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
     onSave: (TimeConfig) -> Unit,
     cardLeft: Float = 0f,
     cardTop: Float = 0f,
@@ -327,6 +343,17 @@ fun TimeConfigEditScreen(
         autoStart = morphStarted,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
     )
+
+    // 背景模糊/缩放由 morph 统一驱动，这里只做转接。
+    if (backgroundScale != null && backgroundBlur != null) {
+        LaunchedEffect(morph) {
+            snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
+                .collect { (scale, blur) ->
+                    backgroundScale.snapTo(scale)
+                    backgroundBlur.snapTo(blur * 12f)
+                }
+        }
+    }
 
     fun triggerExitAndBack(onSavePending: (() -> Unit)? = null) {
         keyboardController?.hide()
@@ -528,8 +555,10 @@ fun TimeConfigEditScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
+            // 收起途中点源卡片可触控区域：退出倒着走回全屏
+            .morphReopenOnCardTap(morph)
             .drawBehind {
-                val alpha = morph.state.value.bgAlpha
+                val alpha = morph.state.value.bgAlpha.morphDimAlpha(isDark)
                 drawRect(
                     if (isDark) ComposeColor(0xFF2C2C2C).copy(alpha = alpha)
                     else ComposeColor.Black.copy(alpha = alpha)
@@ -550,27 +579,12 @@ fun TimeConfigEditScreen(
                     translationY = s.translationY
                 }
                 .morphClip(morph)
-                .background(
-                    if (isFabCreation) NexioTheme.colorScheme.primary
-                    else NexioTheme.colorScheme.background
+                .morphSnapshotBackground(
+                    morph, cardSnapshot,
+                    background = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.background,
+                    sourceShape = ContinuousRoundedRectangle(cardStartCornerRadius.dp),
                 )
         ) {
-            if (cardSnapshot != null) {
-                TransitionLayerImage(
-                    snapshot = cardSnapshot,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .fillMaxWidth()
-                        .graphicsLayer {
-                            val s = morph.state.value
-                            shape = ContinuousRoundedRectangle((cardStartCornerRadius / s.scale).dp)
-                            clip = true
-                            alpha = s.snapshotAlpha
-                        },
-                    contentScale = ContentScale.FillWidth
-                )
-            }
-
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -777,20 +791,20 @@ fun TimeConfigEditScreen(
                                 }
 
                                 item(key = "quick_settings") {
-                                    val bottomEndRadius by animateDpAsState(
+                                    val bottomEndRadius = animateDpAsState(
                                         if (quickExpanded) 32.dp else 20.dp,
                                         label = "bottomEnd"
                                     )
-                                    val bottomStartRadius by animateDpAsState(
+                                    val bottomStartRadius = animateDpAsState(
                                         if (quickExpanded) 32.dp else 20.dp,
                                         label = "bottomStart"
                                     )
-                                    val cardModifier = Modifier.fillMaxWidth().continuousSurface(
+                                    val cardModifier = Modifier.fillMaxWidth().animatedContinuousSurface(
                                         color = NexioTheme.colorScheme.secondaryVariant,
                                         topStart = 20.dp,
                                         topEnd = 20.dp,
-                                        bottomEnd = bottomEndRadius,
-                                        bottomStart = bottomStartRadius
+                                        bottomEnd = { bottomEndRadius.value },
+                                        bottomStart = { bottomStartRadius.value },
                                     )
                                     Card(
                                         cornerRadius = 0.dp,
@@ -2089,3 +2103,62 @@ fun TimeConfigEditScreen(
         }
     }
 }
+
+
+/** 与 continuousSurface 相同的 G2 连续圆角遮罩，但圆角在绘制期读，展开/收起不逐帧重组整张卡。 */
+@Composable
+private fun Modifier.animatedContinuousSurface(
+    color: Color,
+    topStart: Dp,
+    topEnd: Dp,
+    bottomEnd: () -> Dp,
+    bottomStart: () -> Dp,
+): Modifier = graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+    .drawWithCache {
+        val topStartPx = topStart.toPx()
+        val topEndPx = topEnd.toPx()
+        var lastBottomEnd = Float.NaN
+        var lastBottomStart = Float.NaN
+        var cachedPath: Path? = null
+        var cachedOutside: Path? = null
+        onDrawWithContent {
+            val be = bottomEnd().toPx()
+            val bs = bottomStart().toPx()
+            if (be != lastBottomEnd || bs != lastBottomStart) {
+                lastBottomEnd = be
+                lastBottomStart = bs
+                val maxRadius = minOf(size.width, size.height) * 0.5f
+                val outline = Continuity.Default.createRoundedRectangleOutline(
+                    size = size,
+                    topLeft = topStartPx.coerceIn(0f, maxRadius),
+                    topRight = topEndPx.coerceIn(0f, maxRadius),
+                    bottomRight = be.coerceIn(0f, maxRadius),
+                    bottomLeft = bs.coerceIn(0f, maxRadius),
+                )
+                val path = when (outline) {
+                    is Outline.Generic -> Path().apply { addOutline(outline) }
+                    is Outline.Rounded -> Path().apply { addRoundRect(outline.roundRect) }
+                    is Outline.Rectangle -> null
+                }
+                cachedPath = path
+                cachedOutside = path?.let { inside ->
+                    Path().apply {
+                        fillType = PathFillType.EvenOdd
+                        addRect(Rect(0f, 0f, size.width, size.height))
+                        addPath(inside)
+                    }
+                }
+            }
+            val path = cachedPath
+            val outside = cachedOutside
+            if (path == null || outside == null) {
+                drawRect(color)
+                drawContent()
+            } else {
+                drawPath(path, color)
+                drawContent()
+                drawPath(outside, Color.Black, blendMode = BlendMode.Clear)
+            }
+        }
+    }
+

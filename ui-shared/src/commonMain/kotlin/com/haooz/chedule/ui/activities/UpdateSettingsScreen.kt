@@ -98,6 +98,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.haooz.chedule.data.platform.NoopUpdateController
+import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.data.platform.UpdateController
 import com.haooz.chedule.data.platform.UpdateRelease
 import com.haooz.chedule.data.platform.ioDispatcher
@@ -126,13 +127,17 @@ import com.haooz.nexioui.arrowpreference.ArrowPreference
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
 import com.haooz.nexioui.cardexpand.CardExpand
+import com.haooz.nexioui.dropdown.computeDragTransform
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.extended.ChevronForward
 import com.haooz.nexioui.interaction.InteractiveHighlight
+import com.haooz.nexioui.interaction.ProvideGlassPressLight
 import com.haooz.nexioui.motion.ArcBendAxis
 import com.haooz.nexioui.motion.ArcBendShape
 import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM
+import com.haooz.nexioui.motion.MORPH_BACKGROUND_DIM_LIGHT
 import com.haooz.nexioui.motion.arcBend
+import com.haooz.nexioui.motion.morphSourceExclusion
 import com.haooz.nexioui.scaffold.Scaffold
 import com.haooz.nexioui.scrolledge.scrollEdge
 import com.haooz.nexioui.scrollhaptic.scrollEndHaptic
@@ -153,6 +158,7 @@ import com.haooz.softglass.glass.CustomizeFill
 import com.haooz.softglass.glass.SOFT_GLASS_LIVE_SHADER
 import com.haooz.softglass.glass.ThemeFill
 import com.haooz.softglass.glass.applySoftGlass
+import com.haooz.softglass.melt.glassTransform
 import com.haooz.softglass.platform.isRenderEffectSupported
 import com.haooz.softglass.shape.ContinuousCapsule
 import com.haooz.softglass.shape.ContinuousRoundedRectangle
@@ -162,12 +168,8 @@ import kotlinx.coroutines.withContext
 import kotlinx.datetime.number
 import org.jetbrains.compose.resources.painterResource
 import kotlin.math.PI
-import kotlin.math.abs
-import kotlin.math.atan2
-import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
-import kotlin.math.tanh
 import kotlin.time.Duration.Companion.milliseconds
 import androidx.compose.ui.graphics.Color as ComposeColor
 
@@ -232,7 +234,6 @@ private fun majorMinorVersion(version: String): String? {
     return "$major.$minor"
 }
 
-
 /**
  * 版本号去掉前缀与构建号：`1.6.7-1103` / `v1.6.7` → `1.6.7`。
  *
@@ -263,6 +264,9 @@ private fun displayVersion(version: String): String {
     return if (first.isDigit()) "v$raw" else raw
 }
 
+/** 版本卡形变源 id：从版本卡翻进日志页拍背景快照时整块排除（含其下展开的日志卡）。 */
+internal const val UPDATE_CHANGELOG_SOURCE_ID = "update-changelog-entry"
+
 @Suppress("UnusedBoxWithConstraintsScope")
 @Composable
 fun UpdateSettingsScreen(
@@ -271,15 +275,12 @@ fun UpdateSettingsScreen(
     updateController: UpdateController = NoopUpdateController,
     /** 从版本卡翻进完整更新日志，由路由层在卡片位置展开整页。 */
     onOpenChangelog: (UpdateChangelogOrigin) -> Unit = {},
-    /** 日志页已接管屏幕：列表卡保留占位但不绘制。 */
-    heroHidden: Boolean = false,
     /** 页面级模糊进度（dp）。 */
     pageBlur: Animatable<Float, AnimationVector1D>? = null,
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
     val prefs = remember { AppStorage.store("update_settings") }
-
     var autoCheckUpdate by remember { mutableStateOf(prefs.getBoolean("auto_check_update", true)) }
     var updateChannel by remember {
         mutableStateOf(
@@ -291,7 +292,6 @@ fun UpdateSettingsScreen(
 
     // 版本号取自控制器，取不到时显示「未知」。
     val currentVersion = remember { updateController.currentVersion }
-
     var isChecking by remember { mutableStateOf(false) }
     var hasUpdate by remember { mutableStateOf(prefs.getBoolean("has_update", false)) }
     var latestRelease by remember {
@@ -331,28 +331,37 @@ fun UpdateSettingsScreen(
     val actionCover = remember { Animatable(1f) }
     /** 褪色走完才换成「下载中 x%」，否则倒计时会从 100% 往回跳。 */
     var downloadFadeDone by remember { mutableStateOf(false) }
-
     LaunchedEffect(Unit) {
         if (autoCheckUpdate) {
             val lastCheckDate = prefs.getString("last_check_date", "")
             val today = todayIsoDate()
             if (lastCheckDate != today) {
                 isChecking = true
-                val (update, release) = withContext(ioDispatcher) {
-                    updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
+                // 失败不写当日日期与 has_update，保留旧缓存，留给下次进入/回到前台重试。
+                var checkFailed = false
+                val [update, release] = withContext(ioDispatcher) {
+                    try {
+                        updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
+                    } catch (e: Exception) {
+                        NexioLog.e("UpdateSettings", AboutStr.checkUpdateFailed(), e)
+                        checkFailed = true
+                        Pair(false, null)
+                    }
                 }
-                hasUpdate = update
-                latestRelease = release
+                if (!checkFailed) {
+                    hasUpdate = update
+                    latestRelease = release
+                    prefs.edit {
+                        // KeyValueEditor 不可链式调用，必须逐条写入。
+                        putString("last_check_date", today)
+                        putBoolean("has_update", update)
+                    }
+                    if (update && release != null) {
+                        updateController.persistRelease(release)
+                        updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
+                    }
+                }
                 isChecking = false
-                prefs.edit {
-                    // KeyValueEditor 不可链式调用，必须逐条写入。
-                    putString("last_check_date", today)
-                    putBoolean("has_update", update)
-                }
-                if (update && release != null) {
-                    updateController.persistRelease(release)
-                    updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
-                }
             }
         }
     }
@@ -375,7 +384,6 @@ fun UpdateSettingsScreen(
             remove("last_check_date")
         }
     }
-
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
     // 悬浮按钮自己会避开导航栏，列表底衬同量加高，最后一张卡才不会被压在按钮下面。
@@ -387,8 +395,21 @@ fun UpdateSettingsScreen(
         hapticFeedback.performHapticFeedback(HapticFeedbackType.VirtualKey)
         isChecking = true
         coroutineScope.launch {
-            val (update, release) = withContext(ioDispatcher) {
-                updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
+            // 失败（网络/解析）不写当日日期与 has_update，保留旧缓存，提示重试。
+            var checkFailed = false
+            val [update, release] = withContext(ioDispatcher) {
+                try {
+                    updateController.checkForUpdate(effectiveDownloadSource, updateChannel)
+                } catch (e: Exception) {
+                    NexioLog.e("UpdateSettings", AboutStr.checkUpdateFailed(), e)
+                    checkFailed = true
+                    Pair(false, null)
+                }
+            }
+            if (checkFailed) {
+                isChecking = false
+                showToast(AboutStr.checkUpdateFailedNetwork())
+                return@launch
             }
             hasUpdate = update
             latestRelease = release
@@ -405,8 +426,6 @@ fun UpdateSettingsScreen(
             if (update && release != null) {
                 updateController.persistRelease(release)
                 updateController.rememberApkDigest(release.tagName, release.apkSha256, release.apkSize)
-            } else if (release == null) {
-                showToast(AboutStr.checkUpdateFailedNetwork())
             } else {
                 showToast(AboutStr.upToDate())
             }
@@ -489,19 +508,16 @@ fun UpdateSettingsScreen(
             UpdateActionStage.Check,
             UpdateActionStage.Checking,
             -> actionMix.animateTo(0f, tween(320, easing = FastOutSlowInEasing))
-
             UpdateActionStage.UpdateAvailable -> {
                 actionMix.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
                 // 下载失败退回这里时填充要补满，否则按钮停在灰白段。
                 actionCover.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
                 downloadFadeDone = false
             }
-
             UpdateActionStage.Install -> {
                 actionMix.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
                 actionCover.animateTo(1f, tween(240, easing = FastOutSlowInEasing))
             }
-
             UpdateActionStage.Downloading -> {
                 // 手快时变蓝可能还没走完，先补齐，避免褪色途中浓度还在爬。
                 launch { actionMix.animateTo(1f, tween(180, easing = LinearEasing)) }
@@ -511,7 +527,6 @@ fun UpdateSettingsScreen(
             }
         }
     }
-
     val heroEntry = remember(currentVersion) { changelogFor(currentVersion) }
     /** 有新版本、已拿到 release 且不在检查中。 */
     val heroHasUpdate = hasUpdate && latestRelease != null && !isChecking
@@ -521,7 +536,6 @@ fun UpdateSettingsScreen(
     val changelogCard = remember(heroEntry, latestRelease) {
         changelogCardContent(heroEntry, latestRelease)
     }
-
     Scaffold(
         topBar = {}
     ) { paddingValues ->
@@ -600,7 +614,11 @@ fun UpdateSettingsScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         item(key = "hero") {
-                            Column(modifier = Modifier.fillMaxWidth()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .morphSourceExclusion(UPDATE_CHANGELOG_SOURCE_ID)
+                            ) {
                                 Box(
                                     modifier = Modifier.fillMaxWidth(),
                                     contentAlignment = Alignment.TopCenter
@@ -610,7 +628,6 @@ fun UpdateSettingsScreen(
                                     entry = heroEntry,
                                     hasUpdate = heroHasUpdate,
                                     checking = isChecking,
-                                    hidden = heroHidden,
                                     onBoundsChanged = { heroRectRef.rect = it },
                                     onOpenChangelog = {
                                         val rect = heroRectRef.rect
@@ -631,7 +648,7 @@ fun UpdateSettingsScreen(
                                 }
 
                                 // 检查到新版本后，更新日志紧跟在版本卡下面展开，复用 CardExpand（高度 spring + 模糊散尽）。
-                                CardExpand(visible = heroHasUpdate && changelogCard != null && !heroHidden) {
+                                CardExpand(visible = heroHasUpdate && changelogCard != null) {
                                     Column(modifier = Modifier.fillMaxWidth()) {
                                         Spacer(modifier = Modifier.height(12.dp))
                                         changelogCard?.let { content -> ChangelogCard(content = content) }
@@ -669,8 +686,8 @@ fun UpdateSettingsScreen(
             // 底部悬浮按钮：在列表之外，不参与内容层模糊。
             UpdateActionButton(
                 stage = actionStage,
-                mix = actionMix.value,
-                cover = actionCover.value,
+                mix = { actionMix.value },
+                cover = { actionCover.value },
                 backdrop = if (actionGlassOn) actionBackdrop else null,
                 fading = actionStage == UpdateActionStage.Downloading && !downloadFadeDone,
                 modifier = Modifier
@@ -716,8 +733,8 @@ private const val UpdateActionTrackAlpha = 0.94f
 @Composable
 private fun UpdateActionButton(
     stage: UpdateActionStage,
-    mix: Float,
-    cover: Float,
+    mix: () -> Float,
+    cover: () -> Float,
     backdrop: GlassBackdrop?,
     modifier: Modifier = Modifier,
     /** 正在褪色：文案仍是「立即更新」，等填充归零才开始报百分比。 */
@@ -727,6 +744,10 @@ private fun UpdateActionButton(
     val shape = remember { ContinuousCapsule() }
     val isDark = isAppDarkTheme()
     val blue = NexioTheme.colorScheme.primary
+    // 百分比只在整数位变化时重组文案；进度曲线本身不进组合
+    val percent = remember {
+        derivedStateOf { (cover().coerceIn(0f, 1f) * 100f).roundToInt() }
+    }
     val label = when (stage) {
         UpdateActionStage.Check -> AboutStr.checkForUpdates()
         UpdateActionStage.Checking -> AboutStr.heroChecking()
@@ -734,7 +755,7 @@ private fun UpdateActionButton(
         UpdateActionStage.Downloading -> if (fading) {
             AboutStr.updateNow()
         } else {
-            AboutStr.downloadingPercent((cover * 100f).roundToInt())
+            AboutStr.downloadingPercent(percent.value)
         }
         UpdateActionStage.Install -> AboutStr.installNow()
     }
@@ -744,24 +765,26 @@ private fun UpdateActionButton(
     val interactionSource = remember { MutableInteractionSource() }
     // 按压跟手：与 nexioui TextButton 同一套（按下微放大、拖动沿方向拉伸、位移带 tanh 阻尼）。
     val animationScope = rememberCoroutineScope()
-    val highlight = remember(animationScope) {
-        InteractiveHighlight(animationScope = animationScope, isDark = { isDark })
-    }
-
     val effectsOn = AppMaterialSettings.glassEffectsEnabled()
+    val highlight = remember(animationScope, backdrop) {
+        InteractiveHighlight(
+            animationScope = animationScope,
+            isDark = { isDark },
+            useGlassLight = { AppMaterialSettings.glassEffectsEnabled() && backdrop != null },
+        )
+    }
     val glassBlurDp = AppMaterialSettings.glassBlurDp()
     // 深浅色各配一套：浅色是「开始使用」的白，深色不能还压白玻璃（会糊成脏灰），走深面 + 白字。
     val idleFill = if (isDark) Color(0xFF2E2E32) else Color.White
     // 蓝色走玻璃填充色：整块渐变时颜色本身经过玻璃着色，边上那圈材质光不会丢。
-    val fillColor = lerp(idleFill, blue, mix.coerceIn(0f, 1f))
     val glassStyle = AppMaterialSettings.chromeGlassStyle(
         base = ScheduleSoftGlassStyle,
         isDark = isDark,
-        fill = CustomizeFill(fillColor),
+        fill = CustomizeFill(idleFill),
         tone = BrightTone,
     )
-    // drawBackdrop 按引用比较 lambda，每帧新建会重录采样层，这里按依赖记忆。
-    val glassEffects: GlassEffectScope.() -> Unit = remember(effectsOn, glassBlurDp, glassStyle) {
+    // drawBackdrop 按引用比较 lambda，每帧新建会重录采样层；蓝色浓度 mix 在绘制期插值进 style。
+    val glassEffects: GlassEffectScope.() -> Unit = remember(effectsOn, glassBlurDp, glassStyle, blue, idleFill) {
         {
             if (effectsOn) {
                 blur(glassBlurDp.dp.toPx())
@@ -770,7 +793,16 @@ private fun UpdateActionButton(
                     shaderString = SOFT_GLASS_LIVE_SHADER,
                     uniformShaderName = "content",
                 ) {
-                    applySoftGlass(style = glassStyle, width = size.width, height = size.height)
+                    val m = mix().coerceIn(0f, 1f)
+                    applySoftGlass(
+                        style = if (m <= 0f) {
+                            glassStyle
+                        } else {
+                            glassStyle.copy(fill = CustomizeFill(lerp(idleFill, blue, m)))
+                        },
+                        width = size.width,
+                        height = size.height,
+                    )
                 }
             }
         }
@@ -778,18 +810,19 @@ private fun UpdateActionButton(
     // 只有「还没被蓝色填到的那一段」画在玻璃之上，是灰白；蓝色部分是玻璃本色，不额外盖东西。
     // 没填到的那段比页面底色压暗一档：蓝条压上去才有厚度，不至于跟白底糊在一起。
     val trackColor = if (isDark) Color(0xFF34343A) else Color(0xFFE0E3E8)
-    val surface: DrawScope.() -> Unit = remember(effectsOn, fillColor, trackColor, cover) {
+    val surface: DrawScope.() -> Unit = remember(effectsOn, trackColor, blue, idleFill) {
         {
+            val m = mix().coerceIn(0f, 1f)
+            val c = cover().coerceIn(0f, 1f)
             // 无材质档没有 shader 底色，这里补一层，否则会透出背景。
-            if (!effectsOn) drawRect(fillColor)
-            if (cover < 0.999f) {
-                clipRect(left = size.width * cover.coerceIn(0f, 1f)) {
+            if (!effectsOn) drawRect(lerp(idleFill, blue, m))
+            if (c < 0.999f) {
+                clipRect(left = size.width * c) {
                     drawRect(trackColor, alpha = UpdateActionTrackAlpha)
                 }
             }
         }
     }
-
     val glassModifier = if (backdrop != null) {
         Modifier.drawBackdrop(
             backdrop = backdrop,
@@ -797,11 +830,11 @@ private fun UpdateActionButton(
             effects = glassEffects,
             layerBlock = {},
             onDrawSurface = surface,
+            melt = effectsOn,
         )
     } else {
         Modifier.clip(shape).drawBehind { surface() }
     }
-
     val measurer = rememberTextMeasurer()
     val baseTextStyle = LocalTextStyle.current
     val textStyle = remember(baseTextStyle) {
@@ -810,76 +843,75 @@ private fun UpdateActionButton(
     val textLayout = remember(label, textStyle) {
         measurer.measure(AnnotatedString(label), textStyle, maxLines = 1)
     }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            // 与引导页「开始使用」同高：50dp 写死，文案 17sp 单行算得下。
-            .height(50.dp)
-            .graphicsLayer {
-                // 长条必须传 shapeAspectRatio = 1f，否则纵向拉伸会被比例惩罚吃掉。
-                clip = false
-                val drag = pressDragTransform(
-                    width = size.width,
-                    height = size.height,
-                    pressProgress = highlight.pressProgress,
-                    offset = highlight.offset,
-                    density = this,
-                )
-                scaleX = drag.scaleX
-                scaleY = drag.scaleY
-                translationX = drag.translationX
-                translationY = drag.translationY
-            }
-            .clickable(
-                enabled = enabled,
-                interactionSource = interactionSource,
-                indication = null,
-                onClick = onClick,
-            )
-            // 文案是画出来的，没有 Text 节点，读屏要靠这里补。
-            .semantics {
-                contentDescription = label
-                role = Role.Button
-            },
-    ) {
+    ProvideGlassPressLight(highlight) {
         Box(
-            Modifier
-                .matchParentSize()
-                .then(glassModifier)
-                // 光斑画在玻璃之上，手势只观察不消费，点击仍归外层 clickable。
-                .then(highlight.modifier)
-                .then(if (enabled) highlight.gestureModifier else Modifier)
-        )
-        Box(
-            Modifier
-                .matchParentSize()
-                .drawBehind {
-                    val topLeft = Offset(
-                        x = (size.width - textLayout.size.width) / 2f,
-                        y = (size.height - textLayout.size.height) / 2f,
+            modifier = modifier
+                .fillMaxWidth()
+                // 与引导页「开始使用」同高：50dp 写死，文案 17sp 单行算得下。
+                .height(50.dp)
+                .glassTransform {
+                    // 长条必须传 shapeAspectRatio = 1f，否则纵向拉伸会被比例惩罚吃掉。
+                    clip = false
+                    val drag = computeDragTransform(
+                        width = size.width,
+                        height = size.height,
+                        fraction = 1f,
+                        pressProgress = highlight.pressProgress,
+                        offset = highlight.offset,
+                        shapeAspectRatio = 1f,
                     )
-                    drawText(textLayout, color = if (isDark) Color.White else Color(0xFF000000), topLeft = topLeft)
-                    clipRect(right = size.width * cover) {
-                        drawText(textLayout, color = Color.White.copy(alpha = mix), topLeft = topLeft)
-                    }
+                    scaleX = drag.scaleX
+                    scaleY = drag.scaleY
+                    translationX = drag.translationX
+                    translationY = drag.translationY
+                }
+                .clickable(
+                    enabled = enabled,
+                    interactionSource = interactionSource,
+                    indication = null,
+                    onClick = onClick,
+                )
+                // 文案是画出来的，没有 Text 节点，读屏要靠这里补。
+                .semantics {
+                    contentDescription = label
+                    role = Role.Button
                 },
-        )
+        ) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .then(glassModifier)
+                    // 光斑画在玻璃之上，手势只观察不消费，点击仍归外层 clickable。
+                    .then(highlight.modifier)
+                    .then(if (enabled) highlight.gestureModifier else Modifier)
+            )
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .drawBehind {
+                        val topLeft = Offset(
+                            x = (size.width - textLayout.size.width) / 2f,
+                            y = (size.height - textLayout.size.height) / 2f,
+                        )
+                        drawText(textLayout, color = if (isDark) Color.White else Color(0xFF000000), topLeft = topLeft)
+                        val c = cover().coerceIn(0f, 1f)
+                        val m = mix().coerceIn(0f, 1f)
+                        clipRect(right = size.width * c) {
+                            drawText(textLayout, color = Color.White.copy(alpha = m), topLeft = topLeft)
+                        }
+                    },
+            )
+        }
     }
 }
 
-/**
- * 列表中的版本卡：只画正面并接收点击。
- *
- * [hidden] 时保留占位不绘制（日志页接管期间用）。
- */
+/** 列表中的版本卡：只画正面并接收点击。 */
 @Composable
 private fun HeroCardPlaceholder(
     version: String,
     entry: ChangelogEntry?,
     hasUpdate: Boolean,
     checking: Boolean,
-    hidden: Boolean,
     onBoundsChanged: (Rect) -> Unit,
     onOpenChangelog: () -> Unit,
 ) {
@@ -895,8 +927,7 @@ private fun HeroCardPlaceholder(
         Box(
             modifier = Modifier
                 .matchParentSize()
-                // 整页日志接管期间保留占位但不绘制：退场不会错位，也不会重影。
-                .then(if (hidden) Modifier.graphicsLayer { alpha = 0f } else Modifier.cardEnterLayer(enter.value))
+                .cardEnterLayer(enter.value)
         ) {
             HeroCardFace(sheenOnEnter = true, highlighted = hasUpdate) { glass ->
                 HeroCardFront(
@@ -1094,7 +1125,6 @@ internal fun UpdateChangelogMorphLayer(
     settled: Boolean,
     pageReady: Boolean = true,
     onPageLaidOut: () -> Unit = {},
-    onCardReady: () -> Unit = {},
     onClose: () -> Unit,
 ) {
     val cardRect = origin.rect
@@ -1103,10 +1133,10 @@ internal fun UpdateChangelogMorphLayer(
     val maxCurvePx = with(densityScope) { HeroChangelogBackCurveDp.dp.toPx() }
     val frontCardGone by remember { derivedStateOf { flip() >= 0.5f } }
     // 与其它形变页一致：深色用 0xFF2C2C2C。
-    val dimColor = if (isAppDarkTheme()) ComposeColor(0xFF2C2C2C) else ComposeColor.Black
+    val dimDark = isAppDarkTheme()
+    val dimColor = if (dimDark) ComposeColor(0xFF2C2C2C) else ComposeColor.Black
+    val dimMax = if (dimDark) MORPH_BACKGROUND_DIM else MORPH_BACKGROUND_DIM_LIGHT
     var originInRoot by remember { mutableStateOf<Offset?>(null) }
-
-
     BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
@@ -1129,7 +1159,7 @@ internal fun UpdateChangelogMorphLayer(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .graphicsLayer { alpha = (flip() * MORPH_BACKGROUND_DIM).coerceIn(0f, MORPH_BACKGROUND_DIM) }
+                .graphicsLayer { alpha = (flip() * dimMax).coerceIn(0f, dimMax) }
                 .background(dimColor)
                 .clickable(
                     interactionSource = remember { MutableInteractionSource() },
@@ -1137,7 +1167,6 @@ internal fun UpdateChangelogMorphLayer(
                     onClick = onClose,
                 )
         ) {}
-
         val startLeft = cardRect.left - layerOrigin.x
         val startTop = cardRect.top - layerOrigin.y
         val cardCenterX = startLeft + cardWidth / 2f
@@ -1210,7 +1239,6 @@ internal fun UpdateChangelogMorphLayer(
                 }
             }
         }
-
         val flipBleedPx = minOf(
             startLeft,
             screenWidth - (startLeft + cardWidth),
@@ -1224,9 +1252,6 @@ internal fun UpdateChangelogMorphLayer(
                 modifier = Modifier
                     .offset { IntOffset((startLeft - flipBleedPx).roundToInt(), startTop.roundToInt()) }
                     .size(flipLayerWidthDp, cardHeightDp)
-                    .onGloballyPositioned {
-                        onCardReady()
-                    }
                     .graphicsLayer {
                         val p = flip()
                         // 同上：正面 0°→90° 同样经过侧立区间。
@@ -1316,7 +1341,6 @@ private fun HeroCardFace(
             gridReveal.animateTo(1f, tween(1000, delayMillis = 100, easing = LinearEasing))
         }
     }
-
     Box(modifier = Modifier.fillMaxSize()) {
         Box(
             modifier = Modifier
@@ -1420,7 +1444,7 @@ private fun HeroCardFace(
         // 有新版本时外圈主色描边缓慢呼吸。
         if (highlighted) {
             val pulse = rememberInfiniteTransition(label = "updateBorderPulse")
-            val borderAlpha by pulse.animateFloat(
+            val borderPulse = pulse.animateFloat(
                 initialValue = 0.12f,
                 targetValue = 0.32f,
                 animationSpec = infiniteRepeatable(
@@ -1432,9 +1456,11 @@ private fun HeroCardFace(
             Box(
                 modifier = Modifier
                     .matchParentSize()
+                    // 无限呼吸只在绘制期读：alpha 作用在仅含描边的空盒上，与直接改描边色等价
+                    .graphicsLayer { alpha = borderPulse.value / 0.32f }
                     .border(
                         width = 1.dp,
-                        color = NexioTheme.colorScheme.primary.copy(alpha = borderAlpha),
+                        color = NexioTheme.colorScheme.primary.copy(alpha = 0.32f),
                         shape = shape,
                     )
             )
@@ -1493,9 +1519,7 @@ private fun HeroCardFront(
                 )
             }
         }
-
         Spacer(modifier = Modifier.weight(1f))
-
         Column(
             modifier = Modifier.graphicsLayer {
                 alpha = lift.value
@@ -1545,7 +1569,6 @@ private fun HeroCardFront(
                 }
             }
         }
-
         Spacer(modifier = Modifier.weight(1f))
 
         // 底部：左侧状态胶囊（纯状态，不可点），右侧更新日志入口（跳转整页）。
@@ -1713,7 +1736,6 @@ private fun UpdateStatusAction(
             .clip(capsule)
             .background(containerColor)
     }
-
     Row(
         modifier = surfaceModifier.padding(horizontal = 18.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -1809,43 +1831,4 @@ private fun ChangelogLink(onClick: () -> Unit) {
             tint = summary
         )
     }
-}
-
-/** 按压形变结果，口径同 nexioui `DragTransform`。 */
-private class PressDragTransform(
-    val scaleX: Float,
-    val scaleY: Float,
-    val translationX: Float,
-    val translationY: Float,
-)
-
-/**
- * 按压缩放 + 沿拖动方向拉伸 + tanh 阻尼位移，参数与 nexioui `computeDragTransform` 一致。
- *
- * 那边是模块内 internal，跨模块拿不到，这里照抄一份，保证手感与 TextButton 完全相同。
- */
-private fun pressDragTransform(
-    width: Float,
-    height: Float,
-    pressProgress: Float,
-    offset: Offset,
-    density: Density,
-    stretchRatio: Float = 0.012f,
-    translationDamping: Float = 0.032f,
-    pressScaleDp: Float = 2f,
-): PressDragTransform {
-    val selfH = height.coerceAtLeast(1f)
-    val minDim = minOf(width, selfH).coerceAtLeast(1f)
-    val pressScale = 1f + with(density) { pressScaleDp.dp.toPx() } / selfH * pressProgress.coerceAtLeast(0f)
-    // 纵向参考高度取 0.6×短边：与 nexioui 一致，长条纵向拉伸才明显
-    val refY = minDim * 0.6f
-    val angle = atan2(offset.y, offset.x)
-    // 长条按 1f 归一：横纵惩罚都吃满，才拉得动
-    val penalty = 0.97f
-    return PressDragTransform(
-        scaleX = pressScale + stretchRatio * abs(cos(angle) * offset.x / minDim) * penalty,
-        scaleY = pressScale + stretchRatio * abs(sin(angle) * offset.y / refY) * penalty,
-        translationX = minDim * tanh(translationDamping * offset.x / minDim),
-        translationY = minDim * tanh(translationDamping * offset.y / minDim),
-    )
 }

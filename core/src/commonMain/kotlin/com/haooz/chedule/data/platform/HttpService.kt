@@ -37,6 +37,23 @@ interface HttpService {
     ): HttpResult
 
     /**
+     * 同 [request]，但可指定是否自动跟随 3xx 重定向。
+     * [followRedirects] 为 false 时原样返回 3xx 响应（[HttpResult.location] 为 Location 头），
+     * 供调用方逐跳吸收每一跳的 Set-Cookie 再继续请求（如 WebVPN 登录链）。
+     * 默认实现忽略该参数、退化为 [request]，未覆盖的平台仍保持自动跟随。
+     * @param maxBytes 响应体上限（<=0 不限制）；供 CalDAV 这类可能返回超大 XML 的请求自我保护。
+     */
+    suspend fun requestEx(
+        method: String,
+        url: String,
+        body: String? = null,
+        contentType: String? = null,
+        headers: Map<String, String> = emptyMap(),
+        followRedirects: Boolean = true,
+        maxBytes: Long = -1,
+    ): HttpResult = request(method, url, body, contentType, headers)
+
+    /**
      * 流式 POST：每收到完整一行回调 [onLine]，供 AI SSE 显示思考中间态。
      * @param onLine 在 IO 线程调用，勿做耗时操作以免拖住读取；默认实现退化为一次性读完再切行（iOS）。
      */
@@ -64,6 +81,14 @@ class HttpResult(
     val code: Int,
     val bytes: ByteArray,
     val truncated: Boolean = false,
+    /** 响应头 `Set-Cookie` 原始值（按出现顺序），供功能包会话（Cookie）自动维护。 */
+    val setCookies: List<String> = emptyList(),
+    /** 跟随重定向后的最终请求地址；教务系统常用路径令牌（如 `/(token)/`）承载会话，需要从这里取。 */
+    val finalUrl: String = "",
+    /** 未跟随重定向时响应的 `Location` 头（关闭自动跟随才有值），其余情况为空串。 */
+    val location: String = "",
+    /** 全部响应头（键一律小写，同名头用 `, ` 连接），供需要读 `WWW-Authenticate` / `Retry-After` 的协议层使用。 */
+    val headers: Map<String, String> = emptyMap(),
 ) {
     val isSuccessful: Boolean get() = code in 200..299
 
@@ -71,7 +96,7 @@ class HttpResult(
     val text: String get() = bytes.decodeToString()
 
     override fun toString(): String =
-        "HttpResult(code=$code, bytes=${bytes.size}${if (truncated) ", truncated" else ""})"
+        "HttpResult(code=$code, bytes=${bytes.size}${if (truncated) ", truncated" else ""}, cookies=${setCookies.size}, finalUrl=$finalUrl)"
 }
 
 /**
@@ -168,6 +193,16 @@ private class AccessKeyHttpService(private val delegate: HttpService) : HttpServ
         contentType: String?,
         headers: Map<String, String>,
     ): HttpResult = delegate.request(method, url, body, contentType, withAccessKey(url, headers))
+
+    override suspend fun requestEx(
+        method: String,
+        url: String,
+        body: String?,
+        contentType: String?,
+        headers: Map<String, String>,
+        followRedirects: Boolean,
+        maxBytes: Long,
+    ): HttpResult = delegate.requestEx(method, url, body, contentType, withAccessKey(url, headers), followRedirects, maxBytes)
 
     /** 显式转发：用默认实现会把 SSE 变成「读完再切行」。 */
     override suspend fun streamPost(

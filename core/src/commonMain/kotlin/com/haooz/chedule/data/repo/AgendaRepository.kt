@@ -91,6 +91,18 @@ class AgendaRepository private constructor() {
         }
     }
 
+    /**
+     * 按 id 前缀整份替换（如功能包同步的考试 `cp_exam_<packId>_`）：
+     * 旧前缀记录全部移除后写入新记录，用户手动创建的日程不受影响。
+     */
+    fun replacePrefix(prefix: String, items: List<AgendaItem>) {
+        val normalized = items.map { it.normalized() }
+        synchronizedOn(lock) {
+            hydrateIfNeeded()
+            commit(cache.filter { !it.id.startsWith(prefix) } + normalized)
+        }
+    }
+
     fun addChangedListener(listener: () -> Unit) {
         synchronizedOn(lock) { if (listener !in listeners) listeners.add(listener) }
     }
@@ -141,16 +153,21 @@ class AgendaRepository private constructor() {
 }
 
 /** 落库前的清洗：长度截断 + 时间格式兜底。界面入口已校验，这里是「别让脏数据进库」的最后一道。 */
-private fun AgendaItem.normalized(): AgendaItem = copy(
-    title = title.trim().truncateAgendaTitle(),
-    location = location.trim().truncateAgendaLocation(),
-    note = note.trim().truncateNote(),
-    startTime = startTime.takeIf { parseHmMinutes(it) != null } ?: "08:00",
-    endTime = endTime.takeIf { parseHmMinutes(it) != null } ?: "09:00",
-    // 轮盘上限之外的值（导入 / 老数据）夹回 0..30 天：日历侧对超大提前量没有意义
-    reminderMinutes = reminderMinutes?.coerceIn(0, AgendaItem.REMINDER_DAY_MAX * 24 * 60),
-    // 规则从锚点日算起；锚点本身解析不过就不留重复（否则整条日程会铺到不知道哪一天）
-    repeat = repeat?.let { rule ->
-        runCatching { LocalDate.parse(date) }.getOrNull()?.let { rule.normalized(it) }
-    },
-)
+private fun AgendaItem.normalized(): AgendaItem {
+    if (exam != null) {
+        // 不能套用普通日程的时间兜底：考试提醒必须落在用户指定的当天和时刻。
+        require(anchorDate() != null && minuteRange() != null) {
+            "Invalid exam date or time range"
+        }
+    }
+    return copy(
+        title = title.trim().truncateAgendaTitle(),
+        location = location.trim().truncateAgendaLocation(),
+        note = note.trim().truncateNote(),
+        startTime = startTime.takeIf { parseHmMinutes(it) != null } ?: "08:00",
+        endTime = endTime.takeIf { parseHmMinutes(it) != null } ?: "09:00",
+        // 轮盘上限之外的值（导入 / 老数据）夹回 0..30 天：日历侧对超大提前量没有意义
+        reminderMinutes = reminderMinutes?.coerceIn(0, AgendaItem.REMINDER_DAY_MAX * 24 * 60),
+        repeat = if (exam == null) repeat?.let { rule -> anchorDate()?.let(rule::normalized) } else null,
+    )
+}

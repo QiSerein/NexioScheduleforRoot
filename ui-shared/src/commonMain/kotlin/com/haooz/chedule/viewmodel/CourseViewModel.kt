@@ -125,11 +125,13 @@ class CourseViewModel : ViewModel() {
     private val courseChangedListener: (String, String) -> Unit = { action, changeId ->
         val reorganizationChanged = action == "settings" &&
             changeId == "teaching_week_reorganizations"
-        val currentScheduleChanged = action == "settings" && changeId == "current_schedule"
         val restoreChanged = action == "restore"
-        val essentialChanged = reorganizationChanged || currentScheduleChanged || restoreChanged
         viewModelScope.launch(ioDispatcher) {
             synchronizedOn(courseRefreshLock) {
+                // 切表、改名和删除回退都可能只发无 changeId 的 settings，不能仅凭事件名判定。
+                val scheduleChanged = loadedScheduleId != repository.getCurrentScheduleId()
+                val essentialChanged = scheduleChanged || reorganizationChanged || restoreChanged ||
+                    (action == "settings" && changeId == "current_schedule")
                 // 读完再统一 bump：先 bump 会让界面用旧 courses 配新 dataVersion 白重组一次
                 var changed = essentialChanged && loadEssentialData()
                 if (loadCourses()) changed = true
@@ -148,8 +150,10 @@ class CourseViewModel : ViewModel() {
      */
     private val agendaChangedListener: () -> Unit = {
         viewModelScope.launch(ioDispatcher) {
-            _agendaItems.value = agendaRepository.getAll()
-            recomputeWeeksWithContent()
+            synchronizedOn(courseRefreshLock) {
+                _agendaItems.value = agendaRepository.getAll()
+                recomputeWeeksWithContent()
+            }
         }
     }
 
@@ -158,11 +162,10 @@ class CourseViewModel : ViewModel() {
         agendaRepository.addChangedListener(agendaChangedListener)
         synchronizedOn(courseRefreshLock) { loadEssentialData() }
         viewModelScope.launch(ioDispatcher) {
-            synchronizedOn(courseRefreshLock) { loadCourses() }
-        }
-        viewModelScope.launch(ioDispatcher) {
-            _agendaItems.value = agendaRepository.getAll()
-            synchronizedOn(courseRefreshLock) { recomputeWeeksWithContent() }
+            synchronizedOn(courseRefreshLock) {
+                _agendaItems.value = agendaRepository.getAll()
+                loadCourses()
+            }
         }
     }
 
@@ -579,6 +582,24 @@ class CourseViewModel : ViewModel() {
         val bridge = AgendaCalendarBridge
         if (!bridge.supported) return
         viewModelScope.launch(ioDispatcher) { bridge.deleteEvent(id) }
+    }
+
+    /**
+     * 功能包同步的整份替换：按 id 前缀删除旧记录并写入新记录，同时对齐系统日历。
+     * 本地日程仓库落盘后 [agendaItems] 会由变更监听自动刷新。
+     */
+    fun replaceAgendaPrefix(prefix: String, items: List<AgendaItem>) {
+        val oldIds = agendaRepository.getAll().filter { it.id.startsWith(prefix) }.map { it.id }.toSet()
+        agendaRepository.replacePrefix(prefix, items)
+        val bridge = AgendaCalendarBridge
+        if (!bridge.supported) return
+        viewModelScope.launch(ioDispatcher) {
+            val allowed = runCatching { bridge.hasPermission() }.getOrDefault(false)
+            if (!allowed) return@launch
+            val newIds = items.map { it.id }.toSet()
+            (oldIds - newIds).forEach { bridge.deleteEvent(it) }
+            items.forEach { bridge.upsertEvent(it) }
+        }
     }
 
     fun showJumpWeekDialog() {

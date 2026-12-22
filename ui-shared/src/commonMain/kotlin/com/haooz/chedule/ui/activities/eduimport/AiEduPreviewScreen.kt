@@ -45,6 +45,7 @@ import com.haooz.chedule.data.ai.AiEduScriptUploader
 import com.haooz.chedule.data.model.Course
 import com.haooz.chedule.data.platform.showToast
 import com.haooz.chedule.data.repo.CourseRepository
+import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.ImportStr
@@ -52,6 +53,7 @@ import com.haooz.chedule.ui.ai.AiEduPreviewHolder
 import com.haooz.chedule.ui.ai.EduAgentDraft
 import com.haooz.nexioui.dropdown.OptionDropdownMenu
 import com.haooz.nexioui.cardexpand.CardExpand
+import com.haooz.chedule.ui.components.PageEmptyState
 import com.haooz.chedule.ui.components.pageTopExtra
 import com.haooz.chedule.ui.components.text.material.Text as Text
 import com.haooz.chedule.ui.components.overlayCardColors
@@ -72,7 +74,6 @@ import kotlinx.coroutines.delay
 import com.haooz.nexioui.button.ButtonDefaults
 import com.haooz.nexioui.card.Card
 import com.haooz.nexioui.card.CardDefaults
-import com.haooz.nexioui.dropdown.DropdownDefaults
 import com.haooz.nexioui.dropdown.DropdownEntry
 import com.haooz.nexioui.dropdown.DropdownItem
 import androidx.compose.material3.Icon
@@ -82,6 +83,7 @@ import com.haooz.nexioui.smalltitle.SmallTitle
 import com.haooz.nexioui.button.FlatTextButton
 import com.haooz.nexioui.icon.NexioIcons
 import com.haooz.nexioui.icon.basic.ArrowRight
+import com.haooz.nexioui.icon.extended.Months
 import com.haooz.nexioui.topappbar.CollapsibleTopAppBarDefaults
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
 import com.haooz.nexioui.topappbar.collapsibleTopInset
@@ -129,11 +131,6 @@ fun AiEduPreviewScreen(
     val currentScheduleName by scheduleViewModel.currentScheduleName.collectAsState()
     // 读目标课表已有课程数：课程流只反映当前课表，别的课表得直接问仓库
     val repository = remember { CourseRepository() }
-    // 液态玻璃下拉：容器透明，底色交给浮层玻璃自己画
-    val liquidGlassDropdownColors = DropdownDefaults.dropdownColors(
-        containerColor = Color.Transparent,
-        selectedContainerColor = Color.Transparent,
-    )
 
     var showConfirmDialog by remember { mutableStateOf(false) }
     // 目标课表：默认当前课表；用户没选过或选中的表被删掉时回落到当前 / 第一张
@@ -173,39 +170,32 @@ fun AiEduPreviewScreen(
 
     Scaffold(topBar = {}) { paddingValues ->
         val contentScroll = rememberScrollState()
-        Column(
-            modifier = Modifier.fillMaxSize()
-                .scrollEdge(contentScroll, scrollBehavior)
-                .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
-                .collapsibleTopInset(scrollBehavior)
-                .then(
-                    scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier
-                )
-                .verticalScroll(contentScroll)
-                .padding(
-                    start = tabletHorizontalPadding,
-                    end = tabletHorizontalPadding,
-                    top = paddingValues.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
-                        pageTopExtra(isTablet, hasSmallTitle = true),
-                    bottom = 120.dp
-                )
-        ) {
-            SmallTitle(
-                text = ImportStr.parsePreview(),
+        val isEmpty = draft == null || courses.isEmpty()
+        val contentModifier = Modifier.fillMaxSize()
+            .scrollEdge(contentScroll, scrollBehavior)
+            .scrollEndHaptic(hapticFeedbackType = HapticFeedbackType.TextHandleMove)
+            .collapsibleTopInset(scrollBehavior)
+            .then(
+                scrollBehavior?.let { Modifier.nestedScroll(it.nestedScrollConnection) } ?: Modifier
             )
-            if (draft == null || courses.isEmpty()) {
-                Column(
-                    modifier = Modifier.fillMaxWidth()
-                        .continuousBackground(CardDefaults.defaultColors().color, CardDefaults.CornerRadius)
-                        .padding(16.dp)
-                ) {
-                    Text(
-                        text = ImportStr.aiEduPreviewEmpty(),
-                        style = NexioTheme.textStyles.body1,
-                        color = NexioTheme.colorScheme.onSurfaceVariantActions
-                    )
-                }
-            } else {
+            .verticalScroll(contentScroll)
+            .padding(
+                start = tabletHorizontalPadding,
+                end = tabletHorizontalPadding,
+                top = paddingValues.calculateTopPadding() + CollapsibleTopAppBarDefaults.CollapsedHeight +
+                    pageTopExtra(isTablet, hasSmallTitle = !isEmpty),
+                bottom = if (isEmpty) 60.dp else 120.dp
+            )
+        if (isEmpty) {
+            PageEmptyState(
+                icon = NexioIcons.Months,
+                title = ImportStr.aiEduPreviewEmpty(),
+                summary = ImportStr.aiEduPreviewEmptyHint(),
+                modifier = contentModifier,
+            )
+        } else {
+            Column(modifier = contentModifier) {
+                SmallTitle(text = ImportStr.parsePreview())
                 Column(
                     modifier = Modifier.fillMaxWidth()
                         .continuousBackground(CardDefaults.defaultColors().color, CardDefaults.CornerRadius)
@@ -332,7 +322,6 @@ fun AiEduPreviewScreen(
                         ),
                         collapseOnSelection = true,
                         liquidGlassBackdrop = liquidGlassBackdrop,
-                        dropdownColors = liquidGlassDropdownColors,
                     )
                 }
             }
@@ -477,13 +466,13 @@ private fun applyAgentDraft(
     val bridge = EduImportBridgeCore(onCoursesImported = {}, onTaskCompleted = {})
     bridge.setImportTableId(null)
     draft.configJson?.let { json ->
-        runCatching { bridge.handle("saveCourseConfig", listOf(json)) }
+        ignoreFailure { bridge.handle("saveCourseConfig", listOf(json)) }
     }
     draft.timeSlotsJson?.let { json ->
-        runCatching { bridge.handle("savePresetTimeSlots", listOf(json)) }
+        ignoreFailure { bridge.handle("savePresetTimeSlots", listOf(json)) }
     }
     draft.comboJson?.let { json ->
-        runCatching { bridge.handle("saveComboSchedule", listOf(json)) }
+        ignoreFailure { bridge.handle("saveComboSchedule", listOf(json)) }
     }
 
     if (draft.timeSlotsJson != null) {

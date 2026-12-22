@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.ComposeUIViewController
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.i18n.AboutStr
+import com.haooz.chedule.i18n.CalDavStr
 import com.haooz.chedule.i18n.ChromeStr
 import com.haooz.chedule.i18n.CommonStr
 import com.haooz.chedule.i18n.FeedbackStr
@@ -696,6 +697,8 @@ internal fun AppRoute.nativeDocumentTitle(): String? = when (this) {
     AppRoute.CourseTimeSettings -> ChromeStr.classTimeSettings()
     // 网页导入页与选择页同级：必须是原生文档（走 Compose 栈会被原生文档挡住）
     AppRoute.WebImport -> ChromeStr.webImport()
+    // 获取 Cookie 页自带顶栏与返回，走 Compose 栈即可
+    AppRoute.CampusCookieCapture -> null
     // AI 教务导入同样是原生文档页（内含 WKWebView）
     AppRoute.AiEduUrlEntry -> ChromeStr.aiEduImport()
     AppRoute.AiEduImport -> ChromeStr.aiEduImport()
@@ -703,6 +706,7 @@ internal fun AppRoute.nativeDocumentTitle(): String? = when (this) {
     AppRoute.AiEduPreview -> ImportStr.aiEduPreviewTitle()
     // 须为原生文档：从导出/导入/备份等原生文档页跳入，走 Compose 栈会被上层原生文档挡住。
     AppRoute.EducationalImport -> ChromeStr.educationalImport()
+    AppRoute.CalDavImport -> CalDavStr.title()
     AppRoute.CourseManage -> SwitchStr.courseManage()
     AppRoute.Weather -> WeatherStr.title()
 }
