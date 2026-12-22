@@ -1,11 +1,25 @@
 import java.net.HttpURLConnection
 import java.net.URI
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Properties
+import org.gradle.api.provider.ValueSource
+import org.gradle.api.provider.ValueSourceParameters
 
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.compose)
 }
+
+// fork 版构建日期（MMdd，按北京时间）。用 ValueSource 让 Gradle 配置缓存能感知日期变化，
+// 否则跨天重跑同一份提交时可能复用旧日期。
+abstract class ForkBuildDate : ValueSource<String, ValueSourceParameters.None> {
+    override fun obtain(): String = LocalDate.now(ZoneId.of("Asia/Shanghai"))
+        .format(DateTimeFormatter.ofPattern("MMdd"))
+}
+
+val forkBuildDate: String = providers.of(ForkBuildDate::class) {}.get()
 
 // ── 签名：Gradle property → 环境变量 → keystore.properties ───────────────────
 
@@ -36,8 +50,11 @@ android {
         applicationId = "com.haooz.chedule"
         minSdk = 26
         targetSdk = 37
-        versionCode = 205
-        versionName = "2.0.5-1222"
+        // fork 版版本号规则：上游 v2.0.5-1222 → v2.0.5.1-<构建日期 MMdd>。
+        // 第 4 段固定 .1（每个上游版本只发一次 release），日期由上面的 forkBuildDate 自动生成。
+        // versionCode = 上游 versionCode(205) * 100 + 1，保证大于上游同版本、能通过更新校验。
+        versionCode = 20501
+        versionName = "2.0.5.1-$forkBuildDate"
 
         ndk {
             abiFilters += "arm64-v8a"

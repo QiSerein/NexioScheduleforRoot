@@ -5,7 +5,6 @@ import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.content.pm.Signature
 import com.haooz.chedule.data.platform.NexioLog
-import com.haooz.chedule.data.platform.isBetaVersion
 import com.haooz.chedule.data.platform.isNewerVersion
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.getStringOrNull
@@ -117,8 +116,9 @@ internal object UpdateChecker {
 
             if (channel == "stable") {
                 val isPre = release.get("prerelease")?.asBoolean ?: false
-                // 正式通道：不检测 beta（含第4段版本号的预发布）
-                if (isPre || isBetaVersion(ver)) continue
+                // fork 版版本号固定为 MAJOR.MINOR.PATCH.1-DATE（第4段 .1 是 fork 修订号，不是 beta）。
+                // 因此正式通道只按 GitHub release 的 prerelease 标记过滤，不能再用「有第4段即 beta」判断。
+                if (isPre) continue
             }
             // beta 通道：正式 + beta 均可；stable 通道已在上方过滤
 
