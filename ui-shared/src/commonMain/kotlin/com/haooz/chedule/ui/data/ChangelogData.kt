@@ -10,6 +10,20 @@ data class ChangelogEntry(
     val changes: List<L10n>
 )
 val changelogData = listOf(
+    // fork 版更新日志：版本号带第 4 段 .1，优先于下方同源的上游 v2.0.5-1222 条目被当前版本匹配到
+    ChangelogEntry(
+        version = "v2.0.5.1-1222",
+        date = "2026-12-22",
+        changes = listOf(
+            L("Shizuku 权限更换为 Root 权限（libsu）", "Replace Shizuku access with Root access (libsu)", "Shizuku 權限更換為 Root 權限（libsu）", "Shizuku 權限更換為 Root 權限（libsu）", "Shizuku 権限を Root 権限に置き換え（libsu）"),
+            L("关于页仓库和 Releases 链接改为本 fork", "Point About-page repository and Releases links to this fork", "關於頁倉庫和 Releases 連結改為本 fork", "關於頁倉庫和 Releases 連結改為本 fork", "「アプリについて」のリポジトリと Releases リンクをこの fork に変更"),
+            L("移除更新设置中的 Gitee 下载源", "Remove the Gitee download source from update settings", "移除更新設定中的 Gitee 下載源", "移除更新設定中的 Gitee 下載源", "更新設定から Gitee のダウンロード元を削除"),
+            L("更新检查改用本仓库 GitHub Releases，修复稳定通道误判 Beta", "Use this fork's GitHub Releases for update checks; fix the stable channel misclassifying fork versions as Beta", "更新檢查改用本倉庫 GitHub Releases，修復穩定通道誤判 Beta", "更新檢查改用本倉庫 GitHub Releases，修復穩定通道誤判 Beta", "更新確認をこの fork の GitHub Releases に変更し、安定チャンネルが Beta と誤判定する問題を修正"),
+            L("隐藏免费 AI 入口，仅保留 BYOK", "Hide the free AI entry; keep BYOK only", "隱藏免費 AI 入口，僅保留 BYOK", "隱藏免費 AI 入口，僅保留 BYOK", "無料 AI 入口を非表示にし、BYOK のみ残す"),
+            L("统一 fork 版 APK 版本号命名规则", "Unify fork APK version naming rules", "統一 fork 版 APK 版本號命名規則", "統一 fork 版 APK 版本號命名規則", "fork 版 APK のバージョン命名規則を統一"),
+            L("增加应用内显示最新 fork 更新日志", "Add the latest fork update log in the app", "新增應用內顯示最新 fork 更新日誌", "新增應用內顯示最新 fork 更新日誌", "アプリ内に最新の fork 更新ログを表示"),
+        )
+    ),
     ChangelogEntry(
         version = "v2.0.5-1222",
         date = "2026-12-22",
