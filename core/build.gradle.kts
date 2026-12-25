@@ -34,7 +34,11 @@ kotlin {
             }
         }
         minSdk = 26
-        withHostTest {}
+        withHostTest {
+            // Android host 测试运行在 JVM 上，android.jar 里 android.util.Log 等桩方法默认会抛
+            // "Method ... not mocked"；返回默认值（Log 变 no-op）让 commonTest 能正常跑完。
+            isReturnDefaultValues = true
+        }
     }
     jvm()
 
