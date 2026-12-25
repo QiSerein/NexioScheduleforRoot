@@ -15,6 +15,7 @@ val changelogData = listOf(
         version = "v2.0.7.1-1225",
         date = "2026-12-25",
         changes = listOf(
+            L("修复后台上课自动开启静音模式偶发失败、需切回前台才生效的问题", "Fix automatic silent mode sometimes failing in the background at class start and only working after returning to the app", "修復後台上課自動開啟靜音模式偶發失敗、需切回前景才生效的問題", "修復後台上課自動開啟靜音模式偶發失敗、需切回前台才生效的問題", "バックグラウンドでの授業開始時の自動サイレントモードが失敗し、アプリを前面に戻さないと反映されない問題を修正"),
             L("Shizuku 权限更换为 Root 权限（libsu）", "Replace Shizuku access with Root access (libsu)", "Shizuku 權限更換為 Root 權限（libsu）", "Shizuku 權限更換為 Root 權限（libsu）", "Shizuku 権限を Root 権限に置き換え（libsu）"),
             L("关于页仓库和 Releases 链接改为本 fork", "Point About-page repository and Releases links to this fork", "關於頁倉庫和 Releases 連結改為本 fork", "關於頁倉庫和 Releases 連結改為本 fork", "「アプリについて」のリポジトリと Releases リンクをこの fork に変更"),
             L("移除更新设置中的 Gitee 下载源", "Remove the Gitee download source from update settings", "移除更新設定中的 Gitee 下載源", "移除更新設定中的 Gitee 下載源", "更新設定から Gitee のダウンロード元を削除"),
