@@ -71,7 +71,9 @@ object ShizukuManager {
         arguments: Array<String>,
         timeoutSeconds: Long = RootShell.PROCESS_WAIT_TIMEOUT_SECONDS,
     ): Pair<Int, String> {
-        if (!RootShell.isAvailable()) return -1 to AndroidMiscStr.shizukuUnavailable()
+        // 不能先查 RootShell.isAvailable()：后台闹钟冷启动进程时 shell 还在异步预热，
+        // 这时 isAvailable() 会立即返回 false，导致带 root 兜底的命令直接失败、只能回前台重试。
+        // RootShell.exec 会阻塞等待 Shell.getShell()（应由后台线程调用），并在拿到非 root shell 时返回失败。
         return RootShell.exec(*arguments, timeoutSeconds = timeoutSeconds)
     }
 

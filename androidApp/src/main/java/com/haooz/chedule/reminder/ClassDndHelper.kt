@@ -15,7 +15,6 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.media.AudioManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
@@ -264,7 +263,7 @@ object ClassDndHelper {
      *
      * Android 17 起，应用在后台且没有合格的 while-in-use 前台服务时，`setRingerMode` 会被系统
      * **静默忽略且不抛异常**——只看「没报错」会把失败当成功，快照随即被清掉，铃声就永久停在静音。
-     * 所以写完必须读回；读不回来且系统是 17+ 时再走一次 Shizuku。
+     * 部分厂商旧版本也可能出现同样问题，所以写完一律读回；普通 API 抛异常或未生效就统一走 root 兜底。
      */
     private fun writeRingerMode(context: Context, target: Int): Boolean {
         if (readRingerMode(context) == target) return true
@@ -272,12 +271,11 @@ object ClassDndHelper {
             audioManager(context).ringerMode = target
         } catch (e: RuntimeException) {
             NexioLog.w(TAG, "Failed to write ringer mode $target", e)
-            return false
         }
         if (readRingerMode(context) == target) return true
-        // 17 以下没有那条后台限制，读不回来是真的没写成（多半权限被回收）
-        if (Build.VERSION.SDK_INT < 37) return false
 
+        // 系统 API 抛异常或写后读回没生效（Android 17+ 后台限制，部分厂商旧版本也可能出现），
+        // 一律走 root 兜底；不能只按 SDK_INT 判断，否则旧系统中招后永远不会尝试 root。
         val commandOk = ShizukuManager.setRingerMode(target)
         val applied = readRingerMode(context) == target
         if (applied) {
