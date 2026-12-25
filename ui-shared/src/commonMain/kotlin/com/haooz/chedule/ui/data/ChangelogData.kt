@@ -10,10 +10,10 @@ data class ChangelogEntry(
     val changes: List<L10n>
 )
 val changelogData = listOf(
-    // fork 版更新日志：版本号带第 4 段 .1，优先于下方同源的上游 v2.0.5-1222 条目被当前版本匹配到
+    // fork 版更新日志：版本号带第 4 段 .1，优先于下方同源的上游 v2.0.7-1225 条目被当前版本匹配到
     ChangelogEntry(
-        version = "v2.0.5.1-1222",
-        date = "2026-12-22",
+        version = "v2.0.7.1-1225",
+        date = "2026-12-25",
         changes = listOf(
             L("Shizuku 权限更换为 Root 权限（libsu）", "Replace Shizuku access with Root access (libsu)", "Shizuku 權限更換為 Root 權限（libsu）", "Shizuku 權限更換為 Root 權限（libsu）", "Shizuku 権限を Root 権限に置き換え（libsu）"),
             L("关于页仓库和 Releases 链接改为本 fork", "Point About-page repository and Releases links to this fork", "關於頁倉庫和 Releases 連結改為本 fork", "關於頁倉庫和 Releases 連結改為本 fork", "「アプリについて」のリポジトリと Releases リンクをこの fork に変更"),
