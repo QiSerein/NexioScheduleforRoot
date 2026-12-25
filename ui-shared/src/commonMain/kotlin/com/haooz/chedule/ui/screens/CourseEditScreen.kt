@@ -46,8 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.TransformOrigin
@@ -75,11 +74,9 @@ import com.haooz.chedule.ui.utils.NativeDocumentEditorChrome
 import com.haooz.chedule.ui.utils.NativeDocumentEditorEffect
 import com.haooz.chedule.ui.utils.PredictiveBackSettings
 import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
-import com.haooz.nexioui.motion.morphReopenOnCardTap
-import com.haooz.nexioui.motion.morphDimAlpha
+import com.haooz.nexioui.motion.MorphExitFreeze
 import com.haooz.nexioui.motion.MorphTransition
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
-import com.haooz.chedule.ui.utils.blockTouchPassThrough
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
 import com.haooz.nexioui.motion.morphSnapshotBackground
@@ -95,7 +92,7 @@ import com.haooz.nexioui.icon.extended.Add
 import com.haooz.nexioui.icon.extended.ChevronBackward
 import com.haooz.nexioui.icon.extended.Delete
 import com.haooz.nexioui.iconbutton.IconButton
-import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.nexioui.overlaydialog.OverlayDialog
 import com.haooz.nexioui.progressiveblurtopbar.ProgressiveBlurTopBar
@@ -117,7 +114,6 @@ import com.haooz.softglass.shape.continuousClip
 import kotlinx.coroutines.delay
 import kotlin.time.Clock
 import kotlin.time.Duration.Companion.milliseconds
-import androidx.compose.ui.graphics.Color as ComposeColor
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
 
 // 列表排序键：每条课程算一次，比较器不再逐次解析时间字符串。
@@ -186,12 +182,12 @@ fun CourseEditScreen(
     totalWeeks: Int = 20,
     /** 形变控制器创建后回传宿主：用于把多个并行形变的背景进度合成一份（缩放取更高、模糊取更高）。 */
     onMorph: (MorphTransition) -> Unit = {},
-    /** 退出途中点回源卡、动画由收转开时回调宿主（与 [onBackStart] 的退出意图对应）。 */
-    onReopen: () -> Unit = {},
-    /** 退出途中点击落在源卡外且未拖动时回调（屏幕坐标），宿主可借此点开下层页面里的另一张卡。 */
-    onExitTapOutsideCard: ((Offset) -> Unit)? = null,
     /** 并行形变时源卡在共享背景里的显示缩放（1 为原始页面坐标），让起点/落点对齐背景里的源卡。 */
     cardSourceScale: () -> Float = { 1f },
+    /** 本次形变对应的课程源卡 id，动画期间隐藏。 */
+    morphSourceIds: Set<Any> = emptySet(),
+    /** 退出途中被源卡点击反向续开；宿主借此撤回退出态。 */
+    onReopen: () -> Unit = {},
 ) {
     // 弹窗默认跟随自身玻璃层；内嵌时由外层指定全屏层
     val dialogGlass: GlassBackdrop? = dialogBackdrop ?: liquidGlassBackdrop
@@ -237,6 +233,7 @@ fun CourseEditScreen(
         autoStartSignal = morphStartSignal,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
         sourceScale = cardSourceScale,
+        sourceIds = morphSourceIds,
     )
 
     // 把控制器交给宿主做并行背景合成；控制器每帧新建包装实例，但内部 state 稳定
@@ -334,45 +331,14 @@ fun CourseEditScreen(
         }
     }
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            // 收起途中点源卡片可触控区域：退出倒着走回全屏；点区外交给宿主尝试点开下层卡片
-            .morphReopenOnCardTap(morph, onMiss = onExitTapOutsideCard)
-            .drawBehind {
-                val alpha = morph.state.value.bgAlpha.morphDimAlpha(isDark)
-                drawRect(
-                    if (isDark) ComposeColor(0xFF2C2C2C).copy(alpha = alpha)
-                    else ComposeColor.Black.copy(alpha = alpha)
-                )
-            }
-            // 只挡下层穿透、不 consume，避免内部列表/控件滑不动
-            .blockTouchPassThrough()
+    MorphOverlayPage(
+        morph = morph,
+        modifier = Modifier.fillMaxSize(),
+        snapshot = cardSnapshot,
+        sourceShape = ContinuousRoundedRectangle(16.dp),
+        // 快照里垫的是页面底色（surface）：源底色与它一致，圆角边才不会合成出一圈色差
+        backgroundColor = cardColor.copy(alpha = cardAlpha).compositeOver(NexioTheme.colorScheme.surface),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val s = morph.state.value
-                    clip = false
-                    transformOrigin = TransformOrigin(s.anchorX, 0.5f)
-                    scaleX = s.scale
-                    scaleY = s.scale
-                    translationX = s.translationX
-                    translationY = s.translationY
-                }
-                .morphClip(morph)
-                .morphSnapshotBackground(
-                    morph, cardSnapshot, cardColor.copy(alpha = cardAlpha).compositeOver(NexioTheme.colorScheme.surface),
-                    sourceShape = ContinuousRoundedRectangle(16.dp),
-                    // 快照里垫的是页面底色（surface）：源底色与它一致，圆角边才不会合成出一圈色差
-                )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = morph.state.value.contentAlpha }
-            ) {
                 Scaffold(
                     modifier = Modifier.consumeWindowInsets(PaddingValues(top = nativeBarInset)),
                     topBar = {
@@ -864,8 +830,6 @@ fun CourseEditScreen(
                         totalWeeks = totalWeeks,
                     )
                 }
-            }
-        }
     }
 }
 

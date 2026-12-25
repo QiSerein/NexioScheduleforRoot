@@ -25,6 +25,27 @@ val changelogData = listOf(
         )
     ),
     ChangelogEntry(
+        version = "v2.0.7-1225",
+        date = "2026-12-25",
+        changes = listOf(
+            L("优化通知外观浮层，修复预测性返回与动画显示异常", "Improve the notification appearance overlay and fix predictive back and animation display issues", "最佳化通知外觀浮層，修復預測性返回與動畫顯示異常", "優化通知外觀浮層，修復預測性返回與動畫顯示異常", "通知外観オーバーレイを改善し、予測型の戻る操作とアニメーション表示の不具合を修正"),
+            L("优化全局连贯动画性能，修复首次动画背景纯色与设置按钮阴影轮廓", "Improve app-wide morph animation performance, and fix the solid-color background on the first morph and the settings button shadow outline", "最佳化全域連貫動畫效能，修復首次動畫背景純色與設定按鈕陰影輪廓", "優化全局連貫動畫性能，修復首次動畫背景純色與設定按鈕陰影輪廓", "アプリ全体の連続アニメーション性能を改善し、初回アニメーション時の背景が単色になる問題と設定ボタンの影の輪郭を修正"),
+            L("校园成绩、学分与考试页刷新失败改为 Toast 提示", "Campus grades, credits and exams refresh failures now show a toast only", "校園成績、學分與考試頁重新整理失敗改為 Toast 提示", "校園成績、學分與考試頁刷新失敗改為 Toast 提示", "キャンパスの成績・単位・試験ページの更新失敗を Toast 表示のみに変更"),
+        )
+    ),
+    ChangelogEntry(
+        version = "v2.0.6-1224",
+        date = "2026-12-24",
+        changes = listOf(
+            L("优化校园失败 Toast 提示", "Improve campus failure toast prompts", "最佳化校園失敗 Toast 提示", "優化校園失敗 Toast 提示", "キャンパスのエラートーストの表示を改善"),
+            L("修复课程颜色分配异常问题", "Fix abnormal course color assignment", "修復課程顏色分配異常問題", "修復課程顏色分配異常問題", "授業の色割り当てがおかしくなる問題を修正"),
+            L("优化 CalDAV 日历导入", "Improve CalDAV calendar import", "最佳化 CalDAV 日曆匯入", "優化 CalDAV 日曆導入", "CalDAV カレンダーのインポートを改善"),
+            L("优化全局连贯动画与展开浮层动效", "Improve app-wide shared-element animations and expanded overlay motion", "最佳化全域連貫動畫與展開浮層動效", "優化全局連貫動畫與展開浮層動效", "アプリ全体の連続アニメーションと展開オーバーレイの動きを改善"),
+            L("修复 iOS 灵动岛课程提醒稳定性", "Fix the stability of iOS Dynamic Island course reminders", "修復 iOS 靈動島課程提醒穩定性", "修復 iOS 靈動島課程提醒穩定性", "iOS のダイナミックアイランド授業リマインダーの安定性を修正"),
+            L("修复底部弹窗导致应用崩溃", "Fix app crashes caused by bottom dialogs", "修復底部彈窗導致應用程式崩潰", "修復底部彈窗導致應用崩潰", "画面下部のポップアップによるアプリのクラッシュを修正"),
+        )
+    ),
+    ChangelogEntry(
         version = "v2.0.5-1222",
         date = "2026-12-22",
         changes = listOf(

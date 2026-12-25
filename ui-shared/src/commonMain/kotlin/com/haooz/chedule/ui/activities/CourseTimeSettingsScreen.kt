@@ -33,6 +33,7 @@ import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalGraphicsContext
@@ -254,7 +255,9 @@ fun CourseTimeSettingsScreen(
                                                     drawContent()
                                                 }
                                             }
-                                            .onGloballyPositioned { cardCoords[0] = it }
+                                            .onGloballyPositioned {
+                                                cardCoords[0] = it
+                                            }
                                     )
                                 }
                             }

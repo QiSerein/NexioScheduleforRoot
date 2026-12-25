@@ -1,9 +1,11 @@
 package com.haooz.chedule.data.caldav
 
 import com.haooz.chedule.data.model.Course
+import com.haooz.chedule.data.model.truncateNote
 import com.haooz.chedule.data.repo.CourseRepository
 import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.KeyValueEditor
+import com.haooz.chedule.data.util.fnv1a64Hex
 import com.haooz.chedule.data.util.parseHmMinutes
 import com.haooz.chedule.data.util.plusDays
 import com.haooz.chedule.data.util.weeksBetween
@@ -90,6 +92,7 @@ fun mapOccurrencesToCourses(
         val bucket = groups.getOrPut(key) { WeekBucket(key) }
         bucket.weeks.add(week)
         bucket.occurrences++
+        if (bucket.note.isEmpty() && occ.note.isNotEmpty()) bucket.note = occ.note
     }
 
     val usedIds = HashSet<String>()
@@ -125,11 +128,12 @@ fun mapOccurrencesToCourses(
                 startWeek = weeks.first(),
                 endWeek = weeks.last(),
                 weekType = Course.WEEK_TYPE_ALL,
-                colorRes = colorForName(key.summary),
+                colorRes = Course.colorForName(key.summary),
                 selectedWeeks = weeks,
                 isCustomTime = key.isCustomTime,
                 customStartTime = key.customStart,
                 customEndTime = key.customEnd,
+                note = bucket.note.truncateNote(),
             ),
         )
     }
@@ -152,6 +156,7 @@ private data class GroupKey(
 private class WeekBucket(val key: GroupKey) {
     val weeks = LinkedHashSet<Int>()
     var occurrences = 0
+    var note = ""
 }
 
 private fun formatMinutesOfDay(totalMinutes: Int): String {
@@ -172,23 +177,6 @@ fun parseSectionRanges(sectionTimes: Map<Int, String>): Map<Int, Pair<Int, Int>>
     }
 }
 
-private fun colorForName(name: String): Long {
-    val palette = Course.courseColors
-    val index = (fnv1a64(name) ushr 1).mod(palette.size.toLong()).toInt()
-    return palette[index]
-}
-
-fun fnv1a64(text: String): Long {
-    var hash = -0x340d631b7bdddcdbL // 0xcbf29ce484222325
-    for (byte in text.encodeToByteArray()) {
-        hash = hash xor (byte.toLong() and 0xFF)
-        hash *= 0x100000001b3L
-    }
-    return hash
-}
-
-fun fnv1a64Hex(text: String): String = fnv1a64(text).toULong().toString(16).padStart(16, '0')
-
 /**
  * CalDAV 导入合并：只替换 `cdav_` 前缀课程，手工课与其他来源（教务/功能包/分享）课程原样保留；
  * 同一 ID 的旧课带回用户改过的颜色、备注（周备注）。时间/教室/教师以服务器为准。
@@ -206,7 +194,8 @@ object CalDavCourseMerger {
             } else {
                 course.copy(
                     colorRes = previous.colorRes,
-                    note = previous.note,
+                    // 旧课没写过备注时接受来源备注；用户写过的非空备注（含周备注）优先保留
+                    note = previous.note.ifBlank { course.note },
                     weekNotes = previous.weekNotes,
                 )
             }

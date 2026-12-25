@@ -19,6 +19,7 @@ import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -64,7 +65,6 @@ import com.haooz.chedule.ui.activities.classschedule.sectionStartMinute
 import com.haooz.chedule.ui.activities.classschedule.snapToFiveMinutes
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
 import com.haooz.chedule.ui.components.PageSwitchState
-import com.haooz.chedule.ui.components.SETTINGS_BUTTON_SOURCE_ID
 import com.haooz.chedule.ui.components.SharedFileIntent
 import com.haooz.chedule.ui.navigation.AppRouter
 import com.haooz.chedule.ui.screens.CourseExpandRequest
@@ -88,7 +88,6 @@ import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
 import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
-import com.haooz.nexioui.motion.freezeSource
 import com.haooz.nexioui.motion.recordShaped
 import com.haooz.nexioui.overscroll.OverScrollState
 import com.haooz.nexioui.topappbar.SharedScrollBehavior
@@ -324,9 +323,11 @@ class CourseScheduleAppState {
     val railForceRecordFrames = intArrayOf(0)
     // 进设置页不走路由滑动，改为从底栏设置圆钮 morph 长出来（临时方案）。
     var settingsMorphActive by mutableStateOf(false)
+    /** 设置页已进入退出形变：浮层保持绘制但不再挡触摸，让下层主界面原生响应。 */
+    var settingsMorphExiting by mutableStateOf(false)
     /** 底栏设置圆钮在根坐标系的矩形，morph 起点。 */
     var settingsButtonRect by mutableStateOf<Rect?>(null)
-    /** 是否已放行播放展开动画（先上屏卡态，再排除源钮拍背景快照）。 */
+    /** 是否已放行播放展开动画（先上屏卡态，源钮由形变期间统一隐藏）。 */
     var settingsMorphStarted by mutableStateOf(false)
     /** 设置页 morph 正在准备快照/上屏。 */
     var settingsMorphOpening by mutableStateOf(false)
@@ -334,12 +335,12 @@ class CourseScheduleAppState {
     val morphSourceExclusions = MorphSourceExclusions()
     /** 拍卡片快照期间冻结设置圆钮按压态，让快照拍静止按钮（图标大小与末帧真实按钮一致）。 */
     var settingsPressFrozen by mutableStateOf(false)
-    /** 设置圆钮的卡片快照（从整屏录制里裁出圆钮那一块）。 */
+    /** 设置圆钮的卡片快照（从圆钮自己的录制层裁出），用作形变目标页的起点卡面。 */
     var settingsCardSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
-    /** 形变期间的整屏背景快照：独立缩放 + 模糊，复刻详情页那套。 */
-    var settingsBackgroundSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
+    /** 形变背景直接作用于实时主界面：缩放 + 模糊都由这两个进度驱动，不再拍整屏快照。 */
     val settingsBackgroundScale = Animatable(1f)
     val settingsPageBlurRadius = Animatable(0f)
+    val settingsBackgroundDimAlpha = Animatable(0f)
     /** 普通退出（没有源圆钮可缩回）：复刻 OOBE 收尾的「缩小 + 模糊 + 淡出」。 */
     val settingsExitAlphaProgress = Animatable(0f)
     val settingsExitScaleProgress = Animatable(0f)
@@ -396,7 +397,58 @@ class CourseScheduleAppState {
         dropTargetRevision++
     }
     var animateInCourseIds by mutableStateOf(setOf<String>())
-    var expandedCardRequest by mutableStateOf<CourseExpandRequest?>(null)
+    /** 课程展开浮层实例：退出中的旧实例保留在栈底，新开的实例压在栈顶，天然并行。 */
+    val expandedCardOverlays = mutableStateListOf<ExpandedCardOverlayEntry>()
+    private var nextExpandOverlayId = 0L
+
+    fun addExpandedCardOverlay(request: CourseExpandRequest): ExpandedCardOverlayEntry {
+        val leadId = request.courses.firstOrNull()?.id
+        val existing = expandedCardOverlays.lastOrNull { entry ->
+            val id = entry.request.courses.firstOrNull()?.id
+            id != null && id == leadId
+        }
+        if (existing != null) {
+            val wasExiting = existing.exiting
+            existing.request = request
+            if (wasExiting) {
+                existing.exiting = false
+                existing.reopenSignal++
+            }
+            promoteExpandedCardOverlay(existing)
+            return existing
+        }
+        val entry = ExpandedCardOverlayEntry(
+            id = nextExpandOverlayId++,
+            request = request,
+        )
+        expandedCardOverlays.add(entry)
+        return entry
+    }
+
+    fun removeExpandedCardOverlay(id: Long) {
+        expandedCardOverlays.removeAll { it.id == id }
+    }
+
+    /** 退出中反向续开：该浮层回到栈顶，触摸/内容更新/背景都归它。 */
+    fun promoteExpandedCardOverlay(entry: ExpandedCardOverlayEntry) {
+        val index = expandedCardOverlays.indexOf(entry)
+        if (index < 0 || index == expandedCardOverlays.lastIndex) return
+        expandedCardOverlays.removeAt(index)
+        expandedCardOverlays.add(entry)
+    }
+
+    /** 当前栈顶展开请求；写回时更新栈顶，置空表示清空全部展开浮层。 */
+    var expandedCardRequest: CourseExpandRequest?
+        get() = expandedCardOverlays.lastOrNull()?.request
+        set(value) {
+            if (value == null) {
+                expandedCardOverlays.clear()
+            } else if (expandedCardOverlays.isEmpty()) {
+                addExpandedCardOverlay(value)
+            } else {
+                expandedCardOverlays[expandedCardOverlays.lastIndex].request = value
+            }
+        }
 
     // 退出动画期间保持 true，结束后原卡片 alpha 恢复 1
     var floatingCardVisible by mutableStateOf(false)
@@ -700,7 +752,10 @@ class CourseScheduleAppState {
     // 返回前先等课表重载完，再录返回图层
     var switchReloadJob by mutableStateOf<Job?>(null)
     val switchAnimProgress = Animatable(0f)
+    /** 课程展开浮层实时背景：模糊半径(px)与设置页分开；缩放/压暗也由展开 morph 聚合后同步。 */
     val managePageBlurRadius = Animatable(0f)
+    val expandBackgroundScale = Animatable(1f)
+    val expandBackgroundDimAlpha = Animatable(0f)
 
     // 仅课程长按菜单模糊；空白格菜单不模糊
     val shortcutMenuBlurRadius = Animatable(0f)
@@ -1520,7 +1575,7 @@ class CourseScheduleAppState {
         // 顶边跑到网格上方（拖到表头/导航栏）：不给落点，松手吸回原位
         if (localY < 0f) return null
         // 虚拟行（表前-/午休/晚休/表后+）没有节次号，只有自定义时间课会走到这条分钟路径
-        for ((_, startMinute, endMinute, top, height) in geom.virtualRows) {
+        for ((kind, startMinute, endMinute, top, height) in geom.virtualRows) {
             val top = with(densityProvider) { top.dp.toPx() }
             val height = with(densityProvider) { height.dp.toPx() }
             if (height > 0f && localY >= top && localY < top + height) {
@@ -1558,7 +1613,7 @@ class CourseScheduleAppState {
 
     /** 分钟 → 网格内纵向位置：与卡片绘制同一口径（节内/虚拟行内线性，空隙按时间线性）。 */
     private fun gridYForMinute(geom: ScheduleGridGeometry, minute: Int): Float {
-        for ((_, startMinute, endMinute, top, height) in geom.virtualRows) {
+        for ((kind, startMinute, endMinute, top, height) in geom.virtualRows) {
             if (height > 0f && minute >= startMinute && minute <= endMinute) {
                 val span = endMinute - startMinute
                 val fraction = if (span > 0) (minute - startMinute).toFloat() / span else 0f
@@ -1887,16 +1942,17 @@ class CourseScheduleAppState {
     }
 
     /**
-     * 设置页 morph：卡片 → 全屏的展开流程。
+     * 设置页 morph：圆钮 → 全屏的展开流程
      *
-     * 1. 拍圆钮自己的录制层当卡片快照（按钮外的页面底色不进快照）；
-     * 2. 排除圆钮后再录一帧，得到不含源钮（但保留外圈阴影）的整屏背景快照；
-     * 3. 浮层先停在起点卡态，两帧后放行，背景同步缩小 + 模糊。
+     * 1. 拍圆钮自己的录制层当卡片快照，作为目标页起点卡面（不拍整屏背景快照）；
+     * 2. 浮层上屏；底层主界面保持实时绘制，自己跟着缩放 + 镜像 + 整屏模糊；
+     * 3. 浮层挂载一帧后放行展开。
      */
     fun openSettingsMorph() {
         val rect = settingsButtonRect ?: return
         if (rect.width <= 0f || rect.height <= 0f || settingsMorphActive) return
         settingsMorphStarted = false
+        settingsMorphExiting = false
         settingsMorphOpening = true
         // 冻结设置圆钮按压态：快照拍静止按钮，图标大小与退出末帧的真实按钮一致。
         settingsPressFrozen = true
@@ -1917,21 +1973,11 @@ class CourseScheduleAppState {
                 runCatching { retainedMorphLayer.toImageBitmap() }.getOrNull()
                     ?.let { card.frozen = it }
                 settingsCardSnapshot = card
-                // 浮层先按起点卡态上屏，替身卡接住圆钮位置后再排除源钮，看不出闪
                 settingsMorphActive = true
-                // 排除源钮后再录背景，快照里不会留下它；取消时 finally 也会恢复源钮绘制
-                val background = try {
-                    morphSourceExclusions.excludeSources(setOf(SETTINGS_BUTTON_SOURCE_ID))
-                    prepareMainContentLayer()
-                    TransitionLayerSnapshot(screenGraphicsLayer).also { it.freezeSource() }
-                } finally {
-                    morphSourceExclusions.restoreSources()
-                }
-                settingsBackgroundSnapshot = background
                 settingsBackgroundScale.snapTo(1f)
                 settingsPageBlurRadius.snapTo(0f)
-                // 快照层上屏后再放行动画
-                withFrameNanos { }
+                settingsBackgroundDimAlpha.snapTo(0f)
+                // 浮层挂载并布局完再放行动画
                 withFrameNanos { }
                 settingsMorphStarted = true
                 launch {
@@ -2115,4 +2161,16 @@ class CourseScheduleAppState {
             }
         }
     }
+}
+
+/** 一个正在显示/退出的课程展开浮层实例；exiting=true 时底层页面可原生触摸。 */
+class ExpandedCardOverlayEntry(
+    val id: Long,
+    request: CourseExpandRequest,
+    exiting: Boolean = false,
+) {
+    var request by mutableStateOf(request)
+    var exiting by mutableStateOf(exiting)
+    /** 同源再次打开且在退出中：递增让浮层从当前位置反向续开。 */
+    var reopenSignal by mutableIntStateOf(0)
 }

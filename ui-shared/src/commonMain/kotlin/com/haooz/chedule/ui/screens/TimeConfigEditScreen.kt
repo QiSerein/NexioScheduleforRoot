@@ -26,8 +26,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.AnimationVector1D
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -39,7 +37,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Color as ComposeColor
@@ -55,7 +52,6 @@ import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.nestedscroll.nestedScroll
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -81,9 +77,7 @@ import com.haooz.chedule.ui.activities.classschedule.describeSpecialDays
 import com.haooz.nexioui.iconbutton.IconButton
 import com.haooz.nexioui.cardexpand.CardExpand
 import com.haooz.chedule.ui.components.text.material.Text as Text
-import com.haooz.nexioui.motion.morphReopenOnCardTap
-import com.haooz.nexioui.motion.morphDimAlpha
-import com.haooz.nexioui.motion.morphClip
+import com.haooz.nexioui.motion.MorphOverlayPage
 import com.haooz.nexioui.motion.rememberMorphTransition
 import com.haooz.chedule.ui.utils.LocalNativeDocumentChrome
 import com.haooz.chedule.ui.utils.NativeDocumentAction
@@ -94,7 +88,6 @@ import com.haooz.chedule.ui.utils.ScreenCornerRadiiPx
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.chedule.ui.utils.hostVerticalBarEdge
 import com.haooz.chedule.ui.utils.isAppDarkTheme
-import com.haooz.nexioui.motion.morphSnapshotBackground
 import com.haooz.softglass.backdrop.backdrops.LayerBackdrop
 import com.haooz.softglass.backdrop.backdrops.layerBackdrop as liquidGlassLayerBackdrop
 import com.haooz.softglass.shape.Continuity
@@ -217,9 +210,6 @@ fun TimeConfigEditScreen(
     routineId: Long,
     onBackStart: () -> Unit = {},
     onBack: () -> Unit,
-    /** 非空时把 morph 算好的背景缩放/模糊转进宿主的这两个值（主界面模糊也读它们）。 */
-    backgroundScale: Animatable<Float, AnimationVector1D>? = null,
-    backgroundBlur: Animatable<Float, AnimationVector1D>? = null,
     onSave: (TimeConfig) -> Unit,
     cardLeft: Float = 0f,
     cardTop: Float = 0f,
@@ -237,6 +227,10 @@ fun TimeConfigEditScreen(
     liquidGlassBackdrop: LayerBackdrop? = null,
     /** false = 先停在起点卡态，等宿主持源卡藏掉、整页快照上屏后再放行展开 */
     morphStarted: Boolean = true,
+    /** 源行卡实时矩形（本页坐标）：底层列表滚动时，收起落点与点击命中区跟着更新。 */
+    sourceBounds: (() -> Rect?)? = null,
+    /** 并行形变中，其他会话更展开的背景缩放，用于本页源卡落点/起点对齐。 */
+    sourceScale: () -> Float = { 1f },
 ) {
     val hapticFeedback = LocalHapticFeedback.current
     val focusManager = LocalFocusManager.current
@@ -342,18 +336,10 @@ fun TimeConfigEditScreen(
         interceptBack = { showTimeDialog || showQuickItemDialog },
         autoStart = morphStarted,
         predictiveBackEnabled = { PredictiveBackSettings.enabled },
+        sourceScale = sourceScale,
+        sourceIds = setOf<Any>(routineId),
+        sourceBounds = sourceBounds,
     )
-
-    // 背景模糊/缩放由 morph 统一驱动，这里只做转接。
-    if (backgroundScale != null && backgroundBlur != null) {
-        LaunchedEffect(morph) {
-            snapshotFlow { morph.backgroundScale.value to morph.backgroundBlur.value }
-                .collect { (scale, blur) ->
-                    backgroundScale.snapTo(scale)
-                    backgroundBlur.snapTo(blur * 12f)
-                }
-        }
-    }
 
     fun triggerExitAndBack(onSavePending: (() -> Unit)? = null) {
         keyboardController?.hide()
@@ -552,44 +538,13 @@ fun TimeConfigEditScreen(
     val isTablet = isTabletWidth()
     val tabletHorizontalPadding = if (isTablet) 20.dp else 16.dp
 
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            // 收起途中点源卡片可触控区域：退出倒着走回全屏
-            .morphReopenOnCardTap(morph)
-            .drawBehind {
-                val alpha = morph.state.value.bgAlpha.morphDimAlpha(isDark)
-                drawRect(
-                    if (isDark) ComposeColor(0xFF2C2C2C).copy(alpha = alpha)
-                    else ComposeColor.Black.copy(alpha = alpha)
-                )
-            }
-            .pointerInput(Unit) { }
+    MorphOverlayPage(
+        morph = morph,
+        modifier = Modifier.fillMaxSize(),
+        snapshot = cardSnapshot,
+        sourceShape = ContinuousRoundedRectangle(cardStartCornerRadius.dp),
+        backgroundColor = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.background,
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val s = morph.state.value
-                    clip = false
-                    transformOrigin = TransformOrigin(s.anchorX, 0.5f)
-                    scaleX = s.scale
-                    scaleY = s.scale
-                    translationX = s.translationX
-                    translationY = s.translationY
-                }
-                .morphClip(morph)
-                .morphSnapshotBackground(
-                    morph, cardSnapshot,
-                    background = if (isFabCreation) NexioTheme.colorScheme.primary else NexioTheme.colorScheme.background,
-                    sourceShape = ContinuousRoundedRectangle(cardStartCornerRadius.dp),
-                )
-        ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer { alpha = morph.state.value.contentAlpha }
-            ) {
                 Scaffold(
                     topBar = {
                         // 本页唯一材质状态：按钮玻璃走全站同一判据（本页遮罩常驻，不接 maskAlpha）
@@ -2099,8 +2054,6 @@ fun TimeConfigEditScreen(
                         }
                     }
                 }
-            }
-        }
     }
 }
 
