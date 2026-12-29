@@ -10,10 +10,10 @@ data class ChangelogEntry(
     val changes: List<L10n>
 )
 val changelogData = listOf(
-    // fork 版更新日志：版本号带第 4 段 .1，优先于下方同源的上游 v2.0.7-1225 条目被当前版本匹配到
+    // fork 版更新日志：版本号带第 4 段 .1，优先于下方同源的上游 v2.0.8-1228 条目被当前版本匹配到
     ChangelogEntry(
-        version = "v2.0.7.1-1225",
-        date = "2026-12-25",
+        version = "v2.0.8.1-1229",
+        date = "2026-12-29",
         changes = listOf(
             L("修复后台上课自动开启静音模式偶发失败、需切回前台才生效的问题", "Fix automatic silent mode sometimes failing in the background at class start and only working after returning to the app", "修復後台上課自動開啟靜音模式偶發失敗、需切回前景才生效的問題", "修復後台上課自動開啟靜音模式偶發失敗、需切回前台才生效的問題", "バックグラウンドでの授業開始時の自動サイレントモードが失敗し、アプリを前面に戻さないと反映されない問題を修正"),
             L("Shizuku 权限更换为 Root 权限（libsu）", "Replace Shizuku access with Root access (libsu)", "Shizuku 權限更換為 Root 權限（libsu）", "Shizuku 權限更換為 Root 權限（libsu）", "Shizuku 権限を Root 権限に置き換え（libsu）"),
