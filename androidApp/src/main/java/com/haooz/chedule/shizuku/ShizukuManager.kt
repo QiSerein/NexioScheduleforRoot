@@ -4,6 +4,8 @@ import android.content.Context
 import android.media.AudioManager
 import com.haooz.chedule.data.platform.NexioLog
 import com.haooz.chedule.i18n.AndroidMiscStr
+import com.haooz.chedule.ui.utils.ApiCompat
+import java.io.File
 
 object ShizukuManager {
     private const val TAG = "ShizukuManager"
@@ -77,9 +79,31 @@ object ShizukuManager {
         return RootShell.exec(*arguments, timeoutSeconds = timeoutSeconds)
     }
 
-    fun silentInstallApk(apkPath: String): Pair<Boolean, String> {
+    fun silentInstallApk(context: Context, apkPath: String): Pair<Boolean, String> {
         if (!RootShell.isAvailable()) return false to AndroidMiscStr.shizukuUnavailable()
-        return RootShell.installApk(apkPath)
+        val file = File(apkPath)
+        if (!file.exists()) return false to AndroidMiscStr.apkNotFoundN(apkPath)
+        val (ok, message) = RootShell.installApk(apkPath)
+        if (ok) return true to message
+        // 自更新时系统可能在安装提交后立刻杀进程，pm 的退出码/输出拿不到；
+        // 不能据此判定失败而回退系统安装器（那会因已是最新版本报安装失败）。
+        if (isApkVersionInstalled(context, file)) {
+            NexioLog.w(TAG, "silentInstallApk reported error but package is already updated: $message")
+            return true to AndroidMiscStr.silentInstallSuccess()
+        }
+        return false to message
+    }
+
+    /** 已安装版本号是否已达到 [apkFile] 的版本（判定静默安装是否真的落地）。 */
+    private fun isApkVersionInstalled(context: Context, apkFile: File): Boolean = try {
+        val pm = context.packageManager
+        val installed = pm.getPackageInfo(context.packageName, 0)
+        val archive = pm.getPackageArchiveInfo(apkFile.absolutePath, 0)
+        archive != null &&
+            archive.packageName == context.packageName &&
+            ApiCompat.longVersionCode(installed) >= ApiCompat.longVersionCode(archive)
+    } catch (_: Exception) {
+        false
     }
 
     fun addBinderDeadListener(listener: Any) {}

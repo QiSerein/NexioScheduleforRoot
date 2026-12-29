@@ -63,6 +63,7 @@ import com.haooz.chedule.i18n.AppLanguage
 import com.haooz.chedule.i18n.LanguageStore
 import com.haooz.chedule.ui.activities.CalDavAutoImportHost
 import com.haooz.chedule.ui.activities.campus.CampusAutoUpdateHost
+import com.haooz.chedule.ui.activities.campus.CampusHomePreloader
 import com.haooz.chedule.ui.activities.oobe.OnboardingFlow
 import com.haooz.chedule.ui.activities.today.TodayAssistantCardData
 import com.haooz.chedule.ui.components.SharedFileIntent
@@ -959,7 +960,14 @@ fun CourseScheduleApp(
                     }
                 }
                 CompositionLocalProvider(LocalWebHostFactory provides webHostFactory) {
+                    CampusHomePreloader()
                     CampusPullLayer(campusPull, viewModel, scheduleFileController)
+                    // 返回区上滑手势挂在校园层之外：退场时校园层要重排到课表页后面，
+                    // 挂在里面的手势会跟着被拆掉。服务全屏页打开时收起该手势，
+                    // 否则它压在最上层，点击全屏页底部也会被误判成返回首页。
+                    if (campusPull.showingCampus && campusPull.selectedService == null) {
+                        CampusDismissGesture(campusPull)
+                    }
                     CampusAutoUpdateHost(viewModel, resumeCount)
                     CalDavAutoImportHost(viewModel, resumeCount)
                 }

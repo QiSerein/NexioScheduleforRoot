@@ -9,6 +9,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.storage.InMemoryKeyValueStore
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -16,6 +17,106 @@ import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
 class CampusPackTest {
+    @Test
+    fun campusSyncOwnershipAndConsent() {
+        assertTrue(CampusSyncCoordinator.needsOverwriteConfirmation(true, 1))
+        assertEquals(false, CampusSyncCoordinator.needsOverwriteConfirmation(true, 0))
+        assertEquals(false, CampusSyncCoordinator.needsOverwriteConfirmation(false, 1))
+        for ((short, long) in listOf("fafu" to "fafu_jsxy", "lyu" to "lyu_webvpn", "kingosoft" to "kingosoft_web")) {
+            for ((owner, other) in listOf(short to long, long to short)) {
+                val course = CampusCourseMerger.prefixFor(owner) + "0123456789abcdef"
+                val exam = CampusExamSync.prefixFor(owner) + "0123456789abcdef"
+                assertTrue(CampusCourseMerger.owns(course, owner))
+                assertTrue(CampusExamSync.owns(exam, owner))
+                assertEquals(false, CampusCourseMerger.owns(course, other))
+                assertEquals(false, CampusExamSync.owns(exam, other))
+            }
+        }
+    }
+
+    @Test
+    fun strictPackAndVersionContract() {
+        assertFailsWith<IllegalArgumentException> { CampusPackParser.parsePack(packJson.replace("\"protocol_version\":2,", "")) }
+        assertFailsWith<IllegalArgumentException> { CampusPackParser.parsePack(packJson.replace("\"timetable\",\"kind\"", "\"other\",\"kind\"")) }
+        assertTrue(CampusPackRepository.newer("1.10.0", "1.9.9"))
+        assertEquals(false, CampusPackRepository.newer("1.1.1", "1.1.2"))
+        val credentials = CampusPackStore.resolve(CampusPackParser.parsePack(packJson), emptyMap(),
+            mapOf("userId" to "sample", "baseUrl" to "https://example.test", "key" to "  x. "))
+        assertEquals("  x. ", credentials["key"])
+    }
+
+    @Test
+    fun failedTimetableCheckStopsBeforeMapping() = runTest {
+        val pack = CampusPackParser.parsePack(packJson.replace("\"probe\":true", "\"check\":\"false\",\"error\":\"rejected\",\"probe\":true"))
+        val http = FakeHttp { _, _, _ -> "{}" }
+        val error = assertFailsWith<IllegalStateException> {
+            CampusPackRuntime(http).syncTimetable(pack, mapOf("userId" to "sample", "baseUrl" to "https://example.test"))
+        }
+        assertEquals("rejected", error.message)
+        assertEquals(1, http.requests.size)
+    }
+
+    @Test
+    fun cachesFollowSelectedAccountAndDebugCannotRemoveInstalledPack() {
+        AppFiles.init(InMemoryAppFile.root())
+        AppStorage.init { InMemoryKeyValueStore() }
+        AppStorage.store("campus_packs").edit { putStringSet("installed", setOf("demo", "other")) }
+        val repo = CampusPackRepository.shared
+        repo.selectPack("demo")
+        CampusPackStore.save("demo", mapOf("userId" to "sample"))
+        CampusGradeStore.save(listOf(CampusRecord("sample", emptyList(), emptyMap())))
+        repo.selectPack("other")
+        assertTrue(CampusGradeStore.load().isEmpty())
+        repo.selectPack("demo")
+        assertEquals(1, CampusGradeStore.load().size)
+        repo.loadDebugPack(packJson)
+        assertTrue(repo.debugValues.isEmpty())
+        repo.uninstall("demo")
+        assertEquals("sample", CampusPackStore.get("demo")["userId"])
+        CampusPackStore.save("demo", mapOf("userId" to "new"))
+        assertTrue(CampusGradeStore.load().isEmpty())
+    }
+
+    @Test
+    fun cookieScopeSurvivesSessionSnapshot() = runTest {
+        val jar = CookieJar()
+        jar.absorb("https://a.example.test/app/login", listOf("a=one; Secure; Path=/app", "b=two; Path=/"))
+        val copied = CookieJar(jar.snapshot())
+        assertEquals("a=one; b=two", copied.header("https://a.example.test/app/home"))
+        assertEquals("b=two", copied.header("https://a.example.test/apple"))
+        assertEquals("", copied.header("https://b.example.test/app"))
+        assertEquals("", copied.header("http://a.example.test/app"))
+        copied.absorb("https://a.example.test/app", listOf("a=gone; Path=/app; Max-Age=0"))
+        assertEquals("b=two", copied.header("https://a.example.test/app"))
+    }
+
+    @Test
+    fun credentialsMigrateOnlyAfterVerifiedReadback() {
+        AppStorage.init { InMemoryKeyValueStore() }
+        val store = AppStorage.store("campus_packs")
+        store.edit { putString("v:demo:example", "sample") }
+        var available = false
+        CampusPackStore.cipher = object : CampusCredentialCipher {
+            override fun seal(packId: String, data: String) = data.reversed()
+            override fun open(packId: String, data: String): String {
+                check(available)
+                return data.reversed()
+            }
+        }
+        try {
+            assertEquals("sample", CampusPackStore.get("demo")["example"])
+            assertTrue("v:demo:example" in store.all())
+            available = true
+            assertEquals("sample", CampusPackStore.get("demo")["example"])
+            assertTrue("v:demo:example" !in store.all())
+            assertEquals("sample", CampusPackStore.get("demo")["example"])
+            CampusPackStore.clear("demo")
+            assertTrue(CampusPackStore.get("demo").isEmpty())
+        } finally {
+            CampusPackStore.cipher = null
+        }
+    }
+
     private val encodeParamExpr =
         """fn(plain, key) { let shift = int(((len(plain) + 2) / 3 * 6) % len(key)); let digits = join(map(range(len(plain)), fn(i) { padStart(str((charCodeAt(plain, i) + charCodeAt(key, i % len(key)) + shift) % 1000), 3, "0") }), ""); join(map(chunk(digits, 9), fn(piece) { takeLast(padStart(base36(piece), 6, "0"), 6) }), "") }"""
     private val encodeParam2Expr =
@@ -168,7 +269,10 @@ class CampusPackTest {
         val base = "https://packs.example/campus-packs"
         val http = FakeHttp { _, url, _ ->
             when (url) {
-                "$base/index.json" -> catalogueJson
+                "$base/index.json" -> catalogueJson.replace(
+                    """{"id":"timetable","title":{"zh-CN":"学期课表"}}""",
+                    """{"id":"timetable","title":{"zh-CN":"学期课表"}},{"id":"grades","title":"学期成绩"}""",
+                )
                 "$base/packs/demo.json" -> packJson
                 else -> "404"
             }
@@ -238,7 +342,15 @@ class CampusPackTest {
         assertFailsWith<IllegalArgumentException> {
             CampusPackStore.resolve(pack, emptyMap(), mapOf("baseUrl" to "https://jw.example", "userId" to "", "key" to "k"))
         }
-        assertNotNull(CampusPackStore.resolve(pack, mapOf("key" to "old"), mapOf("baseUrl" to "https://jw.example", "userId" to "1", "key" to "")))
+        val stored = mapOf("key" to "old", "baseUrl" to "https://jw.example")
+        val draft = mapOf("baseUrl" to "https://jw.example", "userId" to "1", "key" to "")
+        assertEquals("old", CampusPackStore.resolve(pack, stored, draft)["key"])
+        val changed = draft + ("baseUrl" to "https://other.example")
+        assertFailsWith<IllegalArgumentException> { CampusPackStore.resolve(pack, stored, changed) }
+        assertEquals("new", CampusPackStore.resolve(pack, stored, changed + ("key" to "new"))["key"])
+        assertFailsWith<IllegalArgumentException> {
+            CampusPackStore.resolve(pack, emptyMap(), changed + mapOf("key" to "new", "baseUrl" to "https://name@jw.example"))
+        }
     }
 
     @Test
@@ -408,6 +520,22 @@ class CampusPackTest {
         val records = runtime.loadRecords(pack, pack.recordsCapabilities().single(), creds)
         assertEquals(listOf(CampusRecord("数据结构", listOf("成绩 92"))), records)
         assertEquals("TK123", http.headers.last()["token"])
+    }
+
+    @Test
+    fun missingWeekListIsNotAnEmptyWeek() = runTest {
+        val pack = CampusPackParser.parsePack(qiangzhiStylePackJson.replace("\"rows\":\"body\"", "\"rows\":\"body['list']\""))
+        val http = RecordingHttp { _, url, _ ->
+            when {
+                url.contains("method=authUser") -> """{"flag":"1","token":"sample"}"""
+                url.contains("method=getCurrentTime") -> """{"xnxqh":"2025-2026-1","zc":"2"}"""
+                url.contains("zc=1") -> """{"list":[{"kcmc":"Sample","kcsj":"50304"}]}"""
+                else -> "{}"
+            }
+        }
+        assertFailsWith<IllegalStateException> {
+            CampusPackRuntime(http).syncTimetable(pack, mapOf("baseUrl" to "https://example.test", "xh" to "x", "pwd" to "y"))
+        }
     }
 
     @Test
@@ -686,7 +814,7 @@ class CampusPackTest {
                 {"key":"seat","label":{"zh-CN":"座位号"},"expr":"row['seat']"}
               ]}]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
                 HttpResult(200, "".encodeToByteArray())
@@ -735,7 +863,7 @@ class CampusPackTest {
               "rows":"flatMap(htmlGrids(body), fn(g) { let cells = g['cells']; let h = filter(cells, fn(c) { c['row'] == 0 && contains(c['text'], '课程名称') }); let r = filter(cells, fn(c) { c['row'] == 1 }); len(h) > 0 && len(r) > 0 ? [{ v: r[0]['text'], s: r[1]['text'] }] : [] })",
               "rowTitle":"row['v']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         val html = "<html><head><meta charset=\"gb2312\"></head><body><table><tr><td>布局</td></tr></table><table><tr><td>课程名称</td><td>成绩</td></tr><tr><td>高等数学</td><td>92</td></tr></table></body></html>"
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = HttpResult(200, java.nio.charset.Charset.forName("GBK").let { html.toByteArray(it) })
@@ -803,7 +931,7 @@ class CampusPackTest {
                "request":{"method":"GET","url":"sBase + '/grades?xh=' + trim(username) + '&xm=' + xmParam"},
                "rows":"body['items']","rowTitle":"row['n']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         var loginPageCalls = 0
         var postCalls = 0
         val requested = mutableListOf<String>()
@@ -870,7 +998,7 @@ class CampusPackTest {
                "request":{"method":"GET","url":"sBase + '/grades'"},
                "rows":"body['items']","rowTitle":"row['n']","columns":[{"key":"score","label":{"zh-CN":"成绩"},"expr":"row['s']"}]}]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         var posts = 0
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
@@ -910,7 +1038,7 @@ class CampusPackTest {
                "rows":"[]","rowTitle":"'x'","columns":[]}
              ]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult =
                 HttpResult(200, "<script>alert('请先完成教学质量评价');</script>".encodeToByteArray(), finalUrl = url)
@@ -986,7 +1114,7 @@ class CampusPackTest {
                  {"key":"match","expr":"row['match']"}]}
              ]}
         """.trimIndent()
-        val pack = CampusPackParser.parsePack(json)
+        val pack = CampusPackParser.parseSpec(json)
         val http = object : HttpService {
             override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
             override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
@@ -1082,5 +1210,210 @@ class CampusPackTest {
         assertEquals(records, CampusGradeStore.load())
         CampusGradeStore.clear()
         assertTrue(CampusGradeStore.load().isEmpty())
+    }
+
+    @Test
+    fun timetableRowCustomTimesOverrideSlotsAndGuardMerging() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"row_time","version":"1","fields":[],
+             "capabilities":[{"id":"timetable","kind":"timetable","title":"课表",
+              "request":{"method":"GET","url":"'https://jw.example/kb'"},
+              "once":true,"mergeAdjacent":true,"probe":false,"totalWeeks":"4","term":"'2026-1'","maxSections":"12",
+              "rows":"body['rows']",
+              "row":{"name":"row['name']","code":"row['code']","teacher":"row['teacher']","room":"row['room']",
+                "sections":"row['sections']","day":"row['day']","weeks":"row['weeks']",
+                "startTime":"row['startTime']","endTime":"row['endTime']"}}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val responseBody = """
+            {"rows":[
+              {"name":"实验课","code":"E1","teacher":"王","room":"实验楼","sections":[3,4],"day":2,"weeks":[1],"startTime":"10:20","endTime":"12:00"},
+              {"name":"实验课","code":"E1","teacher":"王","room":"实验楼","sections":[3,4],"day":2,"weeks":[1],"startTime":"10:20","endTime":"11:50"},
+              {"name":"主课","code":"M1","teacher":"张","room":"A1","sections":[1,1],"day":1,"weeks":[1],"startTime":"08:00","endTime":"08:45"},
+              {"name":"主课","code":"M1","teacher":"张","room":"A1","sections":[2,2],"day":1,"weeks":[1],"startTime":"08:45","endTime":"09:30"},
+              {"name":"普通课","code":"P1","teacher":"李","room":"B1","sections":[5,6],"day":3,"weeks":[1],"startTime":"8:00","endTime":"7:00"},
+              {"name":"普通课","code":"P2","teacher":"李","room":"B2","sections":[5,6],"day":3,"weeks":[1],"startTime":"8:00"},
+              {"name":"超界课","code":"X1","teacher":"李","room":"B3","sections":[13,14],"day":4,"weeks":[1]}
+            ]}
+        """.trimIndent()
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, responseBody.encodeToByteArray(), finalUrl = url)
+        }
+        val (courses, result) = CampusPackRuntime(http).syncTimetable(pack, emptyMap())
+        assertEquals(1, result.skippedRows)
+        val lab = courses.filter { it.name == "实验课" }
+        assertEquals(2, lab.size, "同节次真实时间不同不得合并: $lab")
+        assertEquals(setOf("10:20" to "12:00", "10:20" to "11:50"), lab.map { it.customStartTime to it.customEndTime }.toSet())
+        assertTrue(lab.all { it.isCustomTime && it.startSection == 3 && it.endSection == 4 })
+        val main = courses.single { it.name == "主课" }
+        assertEquals(1, main.startSection)
+        assertEquals(2, main.endSection)
+        assertTrue(main.isCustomTime)
+        assertEquals("08:00", main.customStartTime)
+        assertEquals("09:30", main.customEndTime)
+        val normal = courses.filter { it.name == "普通课" }
+        assertEquals(2, normal.size)
+        assertTrue(normal.none { it.isCustomTime || it.customStartTime != null || it.customEndTime != null })
+    }
+
+    @Test
+    fun creditsKeepExplicitDoneWhenGradesCannotMatchOrSummaryRecord() {
+        val requirements = listOf(
+            CampusRecord("毕业学分要求", emptyList(), mapOf("required" to "160", "group" to "毕业学分要求", "done" to "98")),
+            CampusRecord("通识必修", emptyList(), mapOf("required" to "40", "group" to "毕业学分要求", "match" to "category", "done" to "25")),
+            CampusRecord("公共课", emptyList(), mapOf("required" to "43", "group" to "毕业学分要求", "match" to "type", "done" to "99")),
+            CampusRecord("坏数据", emptyList(), mapOf("required" to "10", "group" to "其他", "done" to "-1")),
+        )
+        val grades = listOf(
+            CampusRecord("体育", emptyList(), mapOf("type" to "公共课", "category" to "其他", "credits" to "2", "score" to "80")),
+        )
+        val byTitle = CampusCredits.requirements(requirements, grades).associateBy { it.title }
+        assertEquals(98.0, byTitle.getValue("毕业学分要求").earned)
+        assertEquals(25.0, byTitle.getValue("通识必修").earned)
+        // match 能匹配到有效成绩时仍以成绩汇总为准，不被 done 覆盖
+        assertEquals(2.0, byTitle.getValue("公共课").earned)
+        assertEquals(0.0, byTitle.getValue("坏数据").earned)
+    }
+
+    @Test
+    fun capabilityExpressionsSeeHttpStatusAndFinalUrl() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"env_test","version":"1","fields":[],
+             "capabilities":[
+              {"id":"timetable","kind":"timetable","title":"课表",
+               "request":{"method":"GET","url":"'https://jw.example/kb'"},
+               "once":true,"probe":false,"totalWeeks":"1","term":"'2026-1'","maxSections":"12",
+               "rows":"httpStatus == 200 && contains(finalUrl, '/kb-redirect') ? [{'name': '课表-' + str(httpStatus), 'day': 1}] : []",
+               "row":{"name":"row['name']","code":"''","sections":"[1,2]","day":"row['day']","weeks":"[1]"}},
+              {"id":"grades","kind":"records","title":"成绩","action":"查成绩",
+               "request":{"method":"GET","url":"'https://jw.example/grades'","raw":true},
+               "check":"httpStatus == 200 && contains(finalUrl, '/grades-redirect')",
+               "rows":"[{'n': trim(body), 's': str(httpStatus), 'u': finalUrl}]",
+               "rowTitle":"row['n']",
+               "columns":[{"key":"score","label":"成绩","expr":"row['s'] + '|' + row['u']"}]}
+             ]}
+        """.trimIndent()
+        val pack = CampusPackParser.parsePack(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                when {
+                    url.endsWith("/kb") -> HttpResult(200, """{"name":"高数"}""".encodeToByteArray(), finalUrl = "https://jw.example/kb-redirect")
+                    else -> HttpResult(200, "数学".encodeToByteArray(), finalUrl = "https://jw.example/grades-redirect")
+                }
+        }
+        val runtime = CampusPackRuntime(http)
+        val (courses, _) = runtime.syncTimetable(pack, emptyMap())
+        assertEquals(listOf("课表-200"), courses.map { it.name })
+        val record = runtime.loadRecords(pack, pack.recordsCapabilities().single(), emptyMap()).single()
+        assertEquals("数学", record.title)
+        assertEquals("200|https://jw.example/grades-redirect", record.fields["score"])
+    }
+
+    @Test
+    fun multiSegmentDiffKeepsDistinctSegmentsWithoutFalseChanges() {
+        fun course(id: String, room: String, startWeek: Int, endWeek: Int, weeks: List<Int>, customStart: String? = null) = Course(
+            id = id, name = "高等数学", classroom = room, teacher = "张老师",
+            dayOfWeek = 1, startSection = 1, endSection = 2,
+            startWeek = startWeek, endWeek = endWeek, weekType = Course.WEEK_TYPE_ALL,
+            colorRes = 0L, selectedWeeks = weeks,
+            isCustomTime = customStart != null, customStartTime = customStart,
+            customEndTime = customStart?.let { "10:30" },
+        )
+        val old = listOf(
+            course("a", "A101", 1, 8, (1..8).toList(), "08:00"),
+            course("b", "B202", 9, 16, (9..16).toList()),
+            course("c", "C303", 1, 16, listOf(2, 4, 6)),
+        )
+        val same = old.reversed()
+        val unchanged = CampusUpdateStore.diff(old, same)
+        assertEquals(CampusCourseDiff(added = 0, removed = 0, changed = 0, total = 3), unchanged)
+        val moved = listOf(old[0].copy(classroom = "D404"), old[1], old[2])
+        val changed = CampusUpdateStore.diff(old, moved)
+        assertEquals(1, changed.added)
+        assertEquals(1, changed.removed)
+        assertEquals(1, changed.changed)
+        assertEquals(3, changed.total)
+    }
+
+    @Test
+    fun scoreValuesRoundToAtMostTwoDecimals() = runTest {
+        assertEquals("60.95", CampusCredits.formatScore("60.948"))
+        assertEquals("61", CampusCredits.formatScore("60.996"))
+        assertEquals("85.5", CampusCredits.formatScore("85.500"))
+        assertEquals("0.13", CampusCredits.formatScore("0.125"))
+        assertEquals("100", CampusCredits.formatScore("100"))
+        assertEquals("优秀", CampusCredits.formatScore(" 优秀 "))
+        assertEquals("成绩 60.95", CampusCredits.formatDetail("成绩 60.948"))
+        assertEquals("补考成绩 60.95", CampusCredits.formatDetail("补考成绩 60.948"))
+        assertEquals("学分 2.345", CampusCredits.formatDetail("学分 2.345"))
+        assertTrue(CampusCredits.isFailed("59.994"))
+        assertFalse(CampusCredits.isFailed("59.995"))
+        assertEquals("85.56", CampusCredits.formatCredit(85.555))
+    }
+
+    @Test
+    fun recordsNormalizeScoreColumnsToAtMostTwoDecimals() = runTest {
+        val json = """
+            {"protocol_version":2,"id":"score_fmt","version":"1","fields":[],
+             "capabilities":[{"id":"grades","kind":"records","title":"成绩",
+              "request":{"url":"'https://x.edu/g'","raw":true},
+              "rows":"[{'n':'高等数学','s':'60.948','c':'2.345'}]","rowTitle":"row['n']",
+              "columns":[{"key":"score","label":"成绩","expr":"row['s']"},
+                {"label":"补考成绩","expr":"row['s']"},
+                {"key":"credits","label":"学分","expr":"row['c']"}]}]}
+        """.trimIndent()
+        val pack = CampusPackParser.parseSpec(json)
+        val http = object : HttpService {
+            override suspend fun get(url: String, headers: Map<String, String>, maxBytes: Long): HttpResult = error("unused")
+            override suspend fun post(url: String, body: String, contentType: String, headers: Map<String, String>): HttpResult = error("unused")
+            override suspend fun request(method: String, url: String, body: String?, contentType: String?, headers: Map<String, String>): HttpResult =
+                HttpResult(200, "{}".encodeToByteArray())
+        }
+        val record = CampusPackRuntime(http).loadRecords(pack, pack.recordsCapabilities().single(), emptyMap()).single()
+        assertEquals("60.95", record.fields["score"])
+        assertEquals("2.345", record.fields["credits"])
+        assertEquals(listOf("成绩 60.95", "补考成绩 60.95", "学分 2.345"), record.details)
+    }
+
+    @Test
+    fun queryOptionsSourceFollowsDependencies() = runTest {
+        val base = CampusPackParser.parsePack(packJson)
+        val json = """
+            {"protocol_version":2,"id":"demo","version":"2.0.0",
+             "authProfiles":{"academic":{"mode":"standard"}},
+             "capabilities":[{"id":"classrooms","kind":"records","auth":"academic","title":"空教室查询",
+              "action":"查询空教室",
+              "parameters":[
+                {"key":"campus","label":"校区","default":"1","widget":"dropdown","options":[{"value":"1","label":"北碚校区"}]},
+                {"key":"building","label":"教学楼","default":"","widget":"dropdown","options":[{"value":"","label":"全部"},{"value":"08","label":"08教"}]},
+                {"key":"floor","label":"楼层","default":"","widget":"dialog","options":[{"value":"","label":"全部楼层"}],
+                 "optionsSource":{"method":"GET","url":"trim(baseUrl) + '/room/floorList'",
+                  "headers":{"Cookie":"trim(userId)"},
+                  "body":{"campusCode":"trim(query['campus'])","buildingCode":"trim(query['building'])"},
+                  "dependsOn":["campus","building"],
+                  "check":"str(body['code']) == '40001' && body['content'] != null",
+                  "rows":"body['content']","value":"str(row['value'])","label":"str(row['label'])"}}],
+              "request":{"url":"trim(baseUrl) + '/rooms'"},"rows":"[]","rowTitle":"row",
+              "columns":[{"expr":"row"}]}]}
+        """.trimIndent()
+        val extension = CampusExtension.parse(base, json)
+        val profile = extension.profiles.getValue("academic")
+        val spec = profile.pack.recordsCapabilities().single()
+        val floor = spec.parameters.first { it.key == "floor" }
+        val http = FakeHttp { _, url, _ ->
+            check("campusCode=1" in url && "buildingCode=08" in url) { url }
+            """{"code":"40001","content":[{"value":"3","label":"3楼"},{"value":"6","label":"6楼"}]}"""
+        }
+        val options = CampusPackRuntime(http, CampusSessionCache()).loadQueryOptions(
+            profile.pack, spec, floor,
+            mapOf("baseUrl" to "https://example.test", "userId" to "sid=1"),
+            mapOf("campus" to "1", "building" to "08"),
+        )
+        assertEquals(listOf("3" to "3楼", "6" to "6楼"), options.map { it.value to it.label.resolve("zh-CN") })
     }
 }

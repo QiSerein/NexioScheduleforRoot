@@ -8,7 +8,7 @@ sqldelight = "2.4.1"
 libsu = "6.0.0"
 
 softglass = "0.1.12"
-nexioui = "0.2.0"
+nexioui = "0.2.1"
 miuix = "0.9.4"                 # 与 composeMultiplatform 同批次构建
 materialKolor = "6.1.0"
 compottie = "2.4.0"

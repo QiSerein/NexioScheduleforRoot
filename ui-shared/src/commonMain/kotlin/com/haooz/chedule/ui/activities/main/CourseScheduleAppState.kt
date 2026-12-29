@@ -81,12 +81,8 @@ import com.haooz.chedule.viewmodel.CourseViewModel
 import com.haooz.chedule.viewmodel.ScheduleViewModel
 import com.haooz.chedule.viewmodel.SettingsViewModel
 import com.haooz.chedule.viewmodel.ShiftViewModel
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SCALE_OPEN_MILLIS
 import com.haooz.nexioui.motion.MorphSourceExclusions
-import com.haooz.nexioui.motion.MORPH_BACKGROUND_SHRINK
-import com.haooz.nexioui.motion.MORPH_OPEN_MILLIS
 import com.haooz.nexioui.motion.OobeCubicOutEasing
-import com.haooz.nexioui.motion.OobeQuartOutEasing
 import com.haooz.nexioui.motion.TransitionLayerSnapshot
 import com.haooz.nexioui.motion.recordShaped
 import com.haooz.nexioui.overscroll.OverScrollState
@@ -331,16 +327,18 @@ class CourseScheduleAppState {
     var settingsMorphStarted by mutableStateOf(false)
     /** 设置页 morph 正在准备快照/上屏。 */
     var settingsMorphOpening by mutableStateOf(false)
+    /** 设置页浮层已完全盖住主界面：暂停主界面绘制，避免底层主界面每帧重放拖慢设置页。 */
+    var settingsMorphCoversMain by mutableStateOf(false)
     /** 主界面形变源排除集合（设置圆钮等），由根节点提供给 LocalMorphSourceExclusions。 */
     val morphSourceExclusions = MorphSourceExclusions()
     /** 拍卡片快照期间冻结设置圆钮按压态，让快照拍静止按钮（图标大小与末帧真实按钮一致）。 */
     var settingsPressFrozen by mutableStateOf(false)
     /** 设置圆钮的卡片快照（从圆钮自己的录制层裁出），用作形变目标页的起点卡面。 */
     var settingsCardSnapshot by mutableStateOf<TransitionLayerSnapshot?>(null)
-    /** 形变背景直接作用于实时主界面：缩放 + 模糊都由这两个进度驱动，不再拍整屏快照。 */
-    val settingsBackgroundScale = Animatable(1f)
-    val settingsPageBlurRadius = Animatable(0f)
-    val settingsBackgroundDimAlpha = Animatable(0f)
+    /** 形变背景直接作用于实时主界面：缩放 + 模糊都由 morph 状态驱动，不再拍整屏快照；用普通状态承接避免逐帧 snapTo。 */
+    val settingsBackgroundScale = mutableFloatStateOf(1f)
+    val settingsPageBlurRadius = mutableFloatStateOf(0f)
+    val settingsBackgroundDimAlpha = mutableFloatStateOf(0f)
     /** 普通退出（没有源圆钮可缩回）：复刻 OOBE 收尾的「缩小 + 模糊 + 淡出」。 */
     val settingsExitAlphaProgress = Animatable(0f)
     val settingsExitScaleProgress = Animatable(0f)
@@ -1974,24 +1972,12 @@ class CourseScheduleAppState {
                     ?.let { card.frozen = it }
                 settingsCardSnapshot = card
                 settingsMorphActive = true
-                settingsBackgroundScale.snapTo(1f)
-                settingsPageBlurRadius.snapTo(0f)
-                settingsBackgroundDimAlpha.snapTo(0f)
-                // 浮层挂载并布局完再放行动画
+                settingsBackgroundScale.floatValue = 1f
+                settingsPageBlurRadius.floatValue = 0f
+                settingsBackgroundDimAlpha.floatValue = 0f
+                // 浮层挂载并布局完再放行动画；背景缩放/模糊由 morph 自身时钟驱动
                 withFrameNanos { }
                 settingsMorphStarted = true
-                launch {
-                    settingsPageBlurRadius.animateTo(
-                        12f,
-                        animationSpec = tween(MORPH_OPEN_MILLIS, easing = OobeQuartOutEasing),
-                    )
-                }
-                launch {
-                    settingsBackgroundScale.animateTo(
-                        MORPH_BACKGROUND_SHRINK,
-                        animationSpec = tween(MORPH_BACKGROUND_SCALE_OPEN_MILLIS, easing = OobeQuartOutEasing),
-                    )
-                }
             } finally {
                 settingsMorphOpening = false
             }

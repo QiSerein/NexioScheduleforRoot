@@ -12,15 +12,29 @@ import kotlin.time.Clock
 import com.haooz.chedule.data.model.AgendaItem
 import com.haooz.chedule.data.model.ExamInfo
 import kotlinx.datetime.LocalDate
+import kotlin.concurrent.Volatile
 
 /** 记录列表（成绩、学分要求等）的本地缓存；刷新成功后整份覆盖，离线也能查看上次结果。 */
 private class CampusRecordCache(private val prefsName: String) {
     private val prefs get() = AppStorage.store(prefsName)
 
+    @Volatile
+    private var cachedKey: String? = null
+
+    @Volatile
+    private var cachedRecords: List<CampusRecord> = emptyList()
+
     fun load(): List<CampusRecord> {
-        val raw = prefs.getString(KEY_RECORDS, "")
-        if (raw.isBlank()) return emptyList()
-        return runCatching {
+        val key = CampusPackStore.activeSource()
+        val raw = prefs.getString("$KEY_RECORDS:$key", "")
+        val cacheKey = key + "\u0000" + raw
+        if (cacheKey == cachedKey) return cachedRecords
+        if (raw.isBlank()) {
+            cachedRecords = emptyList()
+            cachedKey = cacheKey
+            return cachedRecords
+        }
+        val records = runCatching {
             parseJsonArray(raw).mapNotNull { element ->
                 val obj = element as? JsonObject ?: return@mapNotNull null
                 val title = (obj["title"] as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
@@ -37,6 +51,9 @@ private class CampusRecordCache(private val prefsName: String) {
                 CampusRecord(title, details, fields)
             }
         }.getOrElse { emptyList() }
+        cachedRecords = records
+        cachedKey = cacheKey
+        return records
     }
 
     fun save(records: List<CampusRecord>) {
@@ -47,11 +64,11 @@ private class CampusRecordCache(private val prefsName: String) {
                 "fields" to record.fields,
             )
         }
-        prefs.edit { putString(KEY_RECORDS, toJsonElement(payload).toString()) }
+        prefs.edit { putString("$KEY_RECORDS:" + CampusPackStore.activeSource(), toJsonElement(payload).toString()) }
     }
 
-    fun clear() {
-        prefs.edit { remove(KEY_RECORDS) }
+    fun clear(source: String) {
+        prefs.edit { remove("$KEY_RECORDS:$source") }
     }
 
     private companion object {
@@ -67,7 +84,7 @@ object CampusGradeStore {
 
     fun save(records: List<CampusRecord>) = cache.save(records)
 
-    fun clear() = cache.clear()
+    fun clear(source: String = CampusPackStore.activeSource()) = cache.clear(source)
 }
 
 /** 学分要求（credits 能力）的本地缓存。 */
@@ -78,7 +95,7 @@ object CampusCreditsStore {
 
     fun save(records: List<CampusRecord>) = cache.save(records)
 
-    fun clear() = cache.clear()
+    fun clear(source: String = CampusPackStore.activeSource()) = cache.clear(source)
 }
 
 /** 校园功能包各能力的最近同步时间；用于「24 小时内不重复自动刷新」判断。 */
@@ -92,10 +109,16 @@ object CampusSyncTime {
 
     private val prefs get() = AppStorage.store(PREFS_NAME)
 
-    fun lastSyncedAt(key: String): Long = prefs.getLong(key, 0L)
+    private fun scoped(key: String) = CampusPackStore.activeSource() + ":" + key
+
+    fun clearSource(source: String) {
+        prefs.edit { listOf(GRADES, EXAMS, CREDITS).forEach { remove("$source:$it") } }
+    }
+
+    fun lastSyncedAt(key: String): Long = prefs.getLong(scoped(key), 0L)
 
     fun markSynced(key: String, at: Long = Clock.System.now().toEpochMilliseconds()) {
-        prefs.edit { putLong(key, at) }
+        prefs.edit { putLong(scoped(key), at) }
     }
 
     fun isStale(
@@ -108,7 +131,7 @@ object CampusSyncTime {
     }
 
     fun clear(key: String) {
-        prefs.edit { remove(key) }
+        prefs.edit { remove(scoped(key)) }
     }
 }
 
@@ -121,7 +144,13 @@ object CampusSyncTime {
 object CampusExamSync {
     private const val PREFIX = "cp_exam_"
 
+    /** 功能包写入考试日程时默认提前 30 分钟提醒。 */
+    const val DEFAULT_REMINDER_MINUTES = 30
+
     fun prefixFor(packId: String): String = "$PREFIX${packId}_"
+
+    fun owns(id: String, packId: String): Boolean =
+        id.substringBeforeLast('_', "") == "$PREFIX$packId" && id.substringAfterLast('_').isNotEmpty()
 
     fun toAgendaItems(
         packId: String,
@@ -134,6 +163,7 @@ object CampusExamSync {
             val parsed = parseExamTime(timeText) ?: return@mapNotNull null
             val location = record.value("location", listOf("地点", "考试地点", "Location"))
             val seat = record.value("seat", listOf("座位号", "座位", "Seat"))
+            val summary = record.value("summary", listOf("摘要", "Summary"))
             val examName = record.value("examName", listOf("考试", "考试类型", "考试科目", "Exam"))
             val note = listOfNotNull(
                 examName.takeIf { it.isNotBlank() && !record.title.contains(it) },
@@ -149,8 +179,9 @@ object CampusExamSync {
                 endTime = parsed.end,
                 location = location,
                 note = note,
+                reminderMinutes = DEFAULT_REMINDER_MINUTES,
                 lastModified = now,
-                exam = ExamInfo(seat = seat),
+                exam = ExamInfo(seat = seat, summary = summary),
             )
         }.distinctBy { it.id }
     }

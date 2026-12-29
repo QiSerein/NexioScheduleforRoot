@@ -1,9 +1,50 @@
 package com.haooz.chedule.i18n
 
 internal object CampusStr {
+    val openSchoolApp = L("打开%s", "Open %s", "開啟%s", "開啟%s", "%sを開く")
+    val appMissing = L("无法打开%s，请检查是否已安装", "Cannot open %s. Check installation.", "無法開啟%s，請確認是否已安裝", "未能開啟%s，請確認是否已安裝", "%sがインストールされているか確認してください")
+    val useSchoolApp = L("请在手机上打开%s", "Open %s on your phone", "請在手機上開啟%s", "請在手機上開啟%s", "スマホで%sを開いてください")
+    val officialApp = L("校方应用", "School app", "校方應用程式", "校方應用程式", "学校のアプリ")
+    val extraOptionalAccount = L("%s（可选）", "%s (optional)", "%s（可選）", "%s（可選）", "%s（任意）")
+    val roomFloor = L("%s楼", "Floor %s", "%s樓", "%s樓", "%s階")
+    val roomCapacity = L("容量 %s", "Capacity %s", "容量 %s", "容量 %s", "定員 %s")
+    val filterRetry = L("筛选项加载失败，点此重试", "Retry loading filters", "篩選項載入失敗，點此重試", "篩選項載入失敗，點此重試", "絞り込み条件を再読み込み")
+    val rooms = L("空教室查询", "Free rooms", "空教室查詢", "空課室查詢", "空き教室")
+    val utilities = L("水电管理", "Utilities", "水電管理", "水電管理", "水道・電気")
+    val utilityWater = L("水费", "Water", "水費", "水費", "水道料金")
+    val utilityElectricity = L("电费", "Electricity", "電費", "電費", "電気料金")
+    val utilityCombined = L("水电费", "Water & electricity", "水電費", "水電費", "水道・電気料金")
+    val utilityNoBalance = L("暂无余额", "No balance", "暫無餘額", "暫無餘額", "残高なし")
+    val utilityUpdatedAt = L("更新于 %s", "Updated %s", "更新於 %s", "更新於 %s", "更新 %s")
+    val utilityYuan = L("元", "CNY", "元", "元", "元")
+    val officialPage = L("学校官方页面", "School website", "學校官方頁面", "學校官方網頁", "学校のサイト")
+    val extraVerify = L("验证账号", "Verify account", "驗證帳號", "驗證帳戶", "アカウントを確認")
+    val extraReady = L("账号已验证", "Verified", "帳號已驗證", "帳戶已驗證", "確認済み")
+    val extraSetup = L("请先配置拓展", "Set up services first", "請先設定拓展", "請先設定拓展", "追加設定が必要です")
+    val extraOptional = L("可选配置", "Optional", "選填", "選填", "任意")
+    val extraSearch = L("查询", "Search", "查詢", "查詢", "検索")
+    val filterPeriods = L("节次", "Periods", "節次", "節次", "時限")
+    val filterExactTime = L("具体时间", "Exact time", "具體時間", "具體時間", "具体的な時刻")
+    val filterConfirm = L("确定筛选", "Apply", "確定篩選", "確定篩選", "絞り込む")
+    val filterTimeInvalid = L(
+        "结束时间须晚于开始时间",
+        "End time must be later than start time",
+        "結束時間須晚於開始時間",
+        "結束時間須晚於開始時間",
+        "終了時刻は開始時刻より後にしてください",
+    )
+    val filterTimeOutside = L(
+        "所选时间不在作息时间内",
+        "Selected time is outside class hours",
+        "所選時間不在作息時間內",
+        "所選時間不在作息時間內",
+        "選択した時刻は授業時間外です",
+    )
+    val paramAll = L("不限", "Any", "不限", "不限", "指定なし")
+    val paramRange = L("%d - %d", "%d - %d", "%d - %d", "%d - %d", "%d - %d")
+    val extraReset = L("重置此账号", "Reset this account", "重設此帳號", "重設此帳戶", "このアカウントをリセット")
+    val extraFailure = L("拓展加载失败，请检查更新", "Update to retry", "拓展載入失敗，請檢查更新", "拓展載入失敗，請檢查更新", "更新して再試行してください")
     val title = L("校园生活", "Campus Life", "校園生活", "校園生活", "キャンパスライフ")
-    val pull = L("下拉进入校园生活", "Pull down to open Campus Life", "下拉進入校園生活", "下拉進入校園生活", "下に引いてキャンパスライフを開く")
-    val release = L("松开进入校园生活", "Release to open Campus Life", "放開進入校園生活", "放手進入校園生活", "指を離してキャンパスライフを開く")
     val open = L("进入校园生活", "Open Campus Life", "進入校園生活", "進入校園生活", "キャンパスライフを開く")
     val returnHome = L("返回首页", "Back to Home", "返回首頁", "返回首頁", "ホームに戻る")
 
@@ -23,6 +64,10 @@ internal object CampusStr {
 
     val now = L("正在", "Now", "正在", "正在", "現在")
     val ongoing = L("正在考试", "In progress", "正在考試", "正在考試", "試験中")
+    val examInProgress = L("进行中", "Ongoing", "進行中", "進行中", "進行中")
+    val examCountdownDays = L("%d天", "%dd", "%d天", "%d天", "%d日")
+    val examCountdownHours = L("%d小时", "%dh", "%d小時", "%d小時", "%d時間")
+    val examCountdownMinutes = L("%d分钟", "%d min", "%d分鐘", "%d分鐘", "%d分")
     val upcoming = L("待考", "Upcoming", "待考", "待考", "これからの試験")
     val empty = L("还没有考试安排", "No exams yet", "還沒有考試安排", "暫無考試安排", "試験の予定はありません")
     val addFirst = L("添加第一场考试", "Add your first exam", "新增第一場考試", "新增首場考試", "最初の試験を追加")
@@ -109,6 +154,9 @@ internal object CampusStr {
     val packKeepSecret = L(
         "已保存，留空沿用", "Saved, leave blank to keep", "已儲存，留空沿用", "已儲存，留空沿用", "保存済み（空欄ならそのまま）"
     )
+    val packActivate = L("验证并启用", "Verify and use", "驗證並啟用", "驗證並啟用", "確認して使用")
+    val packActivateHint = L("验证后保存", "Save after verification", "驗證後儲存", "驗證後儲存", "確認後に保存")
+    val packActive = L("当前使用的学校", "Current school", "目前使用的學校", "目前使用的學校", "使用中の学校")
     val packTest = L("测试", "Test", "測試", "測試", "テスト")
     val packTestIdle = L("尚未测试", "Not tested yet", "尚未測試", "尚未測試", "未テスト")
     val packTesting = L("登录测试中…", "Testing sign-in…", "登入測試中…", "登入測試中…", "ログインをテスト中…")
@@ -155,6 +203,7 @@ internal object CampusStr {
     val creditsFailedCount = L("未通过 %d 门", "%d failed", "未通過 %d 門", "未通過 %d 門", "単位未修得 %d 件")
     val creditsValue = L("%s 学分", "%s credits", "%s 學分", "%s 學分", "%s 単位")
     val refreshCredits = L("刷新学分", "Refresh credits", "重新整理學分", "重新整理學分", "単位を更新")
+    val examsKept = L("未获取到可写入的考试，已保留原日程", "No scheduled exams found. Existing events kept.", "沒有可寫入的考試，已保留原行程", "沒有可寫入的考試，已保留原行程", "登録可能な試験がないため既存の予定を保持しました")
     val examsUpdated = L("考试安排已更新", "Exam schedule updated", "考試安排已更新", "考試安排已更新", "試験日程を更新しました")
     val gradesUpdated = L("成绩已更新", "Grades updated", "成績已更新", "成績已更新", "成績を更新しました")
     val creditsUpdated = L("学分已更新", "Credits updated", "學分已更新", "學分已更新", "単位を更新しました")
@@ -194,13 +243,24 @@ internal object CampusStr {
     val updateManualMode = L("仅手动更新", "Manual only", "僅手動更新", "僅手動更新", "手動のみ")
     val updateNextPending = L("更新后开始计时", "Starts after first update", "更新後開始計時", "更新後開始計時", "初回更新後に開始")
     val updateNextAt = L("%s", "%s", "%s", "%s", "%s")
+    val overwriteTitle = L("首次同步将覆盖课表", "Replace this timetable?", "首次同步將覆蓋課表", "首次同步將覆蓋課表", "初回同期で時間割を上書きします")
+    val overwriteBody = L(
+        "同步成功后，「%s」中现有的 %d 门课程（含手动添加的课程）将全部被替换。后续同步会保留手动课程。",
+        "The first successful sync will replace all courses in “%s” (%d), including manual entries. Later syncs keep manual courses.",
+        "同步成功後，「%s」中現有的 %d 門課程（含手動新增的課程）將全部被替換。後續同步會保留手動課程。",
+        "同步成功後，「%s」中現有的 %d 門課程（包括手動新增的課程）將全部被取代。之後同步會保留手動課程。",
+        "初回同期に成功すると「%s」の既存の授業 %d 件（手動登録を含む）を置き換えます。次回からは手動登録を保持します。",
+    )
+    val overwriteConfirm = L("覆盖并同步", "Replace and sync", "覆蓋並同步", "覆蓋並同步", "上書きして同期")
+    val overwriteCancel = L("取消", "Cancel", "取消", "取消", "キャンセル")
+    val sourceChanged = L("学校、课表或配置已变化，请重新选择后同步", "School, timetable or settings changed. Select again.", "學校、課表或設定已變更，請重新選擇", "學校、課表或設定已變更，請重新選擇", "学校、時間割または設定が変わりました。再選択してください")
     val updateNow = L("立即更新", "Update now", "立即更新", "立即更新", "今すぐ更新")
     val updateTargetTitle = L("更新到课表", "Update to timetable", "更新到課表", "更新到課表", "更新先の時間割")
     val updateNoSourceTitle = L("尚未接入课表更新", "Timetable update not configured", "尚未接入課表更新", "尚未接入課表更新", "時間割更新が未設定")
     val updateNoSourceHint = L(
-        "请先在「学校登录」中下载学校专属适配", "Download a school-exclusive adapter in School sign-in first.",
-        "請先在「學校登入」中下載學校專屬適配", "請先在「學校登入」中下載學校專屬適配",
-        "先に「学校アカウントでログイン」で学校専用アダプタをダウンロードしてください",
+        "请先在「学校登录」中验证并启用学校", "Verify and use a school in School sign-in first.",
+        "請先在「學校登入」中驗證並啟用學校", "請先在「學校登入」中驗證並啟用學校",
+        "先に「学校アカウントでログイン」で学校を確認して有効にしてください",
     )
 
     fun updateIntervalLabel(hours: Int): String {
@@ -232,6 +292,7 @@ internal object CampusStr {
         "未取得 Cookie，請確認已登入教務系統",
         "Cookie を取得できません。ログイン済みか確認してください",
     )
+    val portalSignIn = L("网页登录", "Web sign-in", "網頁登入", "網頁登入", "Webログイン")
     val packCookieNoWeb = L(
         "当前设备不支持内嵌网页，无法自动获取 Cookie",
         "This device cannot open the embedded webpage to get Cookie",
@@ -253,6 +314,14 @@ internal object CampusStr {
         "正在取得 Cookie…",
         "正在取得 Cookie…",
         "Cookie を取得中…",
+    )
+    val packResetData = L("重置登录数据", "Reset sign-in data", "重置登入資料", "重置登入資料", "ログイン情報をリセット")
+    val packResetDone = L(
+        "已重置当前学校的登录数据，请重新登录",
+        "Sign-in data for this school has been reset. Please sign in again.",
+        "已重置目前學校的登入資料，請重新登入",
+        "已重置目前學校的登入資料，請重新登入",
+        "この学校のログイン情報をリセットしました。再度ログインしてください",
     )
 
 }

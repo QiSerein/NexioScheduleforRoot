@@ -4,6 +4,8 @@ import android.annotation.SuppressLint
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
@@ -47,6 +49,7 @@ import com.haooz.chedule.data.storage.AppStorage
 import com.haooz.chedule.data.util.ignoreFailure
 import com.haooz.chedule.i18n.AndroidMiscStr
 import com.haooz.chedule.i18n.ImportStr
+import com.haooz.chedule.i18n.BackupStr
 import com.haooz.chedule.reminder.ClassDndHelper
 import com.haooz.chedule.reminder.CourseReminderHelper
 import com.haooz.chedule.reminder.IslandNotificationHelper
@@ -54,6 +57,8 @@ import com.haooz.chedule.ui.activities.main.CourseScheduleApp
 import com.haooz.chedule.ui.activities.main.bitmapRecycler
 import com.haooz.chedule.ui.activities.today.TodayAssistantCard
 import com.haooz.chedule.ui.components.SharedFileIntent
+import com.haooz.chedule.ui.components.WearableExportDialog
+import com.haooz.chedule.wearable.WearableScheduleSync
 import com.haooz.chedule.ui.activities.setting.LocalTabletSettingsPaneRouteContent
 import com.haooz.chedule.ui.navigation.AppNavHost
 import com.haooz.chedule.ui.navigation.AppRoute
@@ -238,6 +243,22 @@ class MainActivity : ComponentActivity() {
                 }
                 CompositionLocalProvider(
                     LocalAppRouter provides router,
+                    com.haooz.chedule.ui.activities.campus.LocalSchoolAppLauncher provides { target ->
+                        try {
+                            if (android.os.Build.VERSION.SDK_INT >= 33) {
+                                packageManager.getLaunchIntentSenderForPackage(target).sendIntent(
+                                    this@MainActivity, 0, null, null, null,
+                                )
+                            } else {
+                                val launch = packageManager.getLaunchIntentForPackage(target)
+                                    ?: throw android.content.ActivityNotFoundException()
+                                startActivity(launch)
+                            }
+                            true
+                        } catch (_: Exception) {
+                            false
+                        }
+                    },
                     // 平板设置右栏用自己的局部 router
                     LocalTabletSettingsPaneRouteContent provides { paneRouter, route ->
                         AppRouteContent(paneRouter, route)
@@ -266,6 +287,23 @@ class MainActivity : ComponentActivity() {
                         AppNavHost(router, mainTransition = mainTransition) { _, route ->
                             AppRouteContent(router, route)
                         }
+
+                        // ── 全局「导出手环」弹窗 ──
+                        // 挂在根部而不是导出页：手环常常是在用户逛别的界面时才连上，
+                        // 弹窗跟着页面走就永远弹不出来，用户只能回去再点一次导出。
+                        val exportProgress by WearableScheduleSync.exportProgress.collectAsState()
+                        val exportScheduleName by WearableScheduleSync.exportScheduleName.collectAsState()
+                        WearableExportDialog(
+                            progress = exportProgress,
+                            scheduleName = exportScheduleName,
+                            onCopyLog = { text ->
+                                val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                clipboard.setPrimaryClip(ClipData.newPlainText(BackupStr.exportToWearable(), text))
+                            },
+                            onConfirmSend = { WearableScheduleSync.confirmPendingPush() },
+                            onCancelSend = { WearableScheduleSync.cancelPendingPush() },
+                            onDismiss = { WearableScheduleSync.dismissExportUi() },
+                        )
                     }
                 }
             }

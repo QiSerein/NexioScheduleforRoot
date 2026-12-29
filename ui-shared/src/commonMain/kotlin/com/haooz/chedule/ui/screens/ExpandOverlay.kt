@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -88,6 +89,7 @@ import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.font.FontWeight
@@ -398,6 +400,11 @@ internal fun CourseExpandOverlay(
 
     val scope = rememberCoroutineScope()
     val leadId = courses.first().id
+    val liveImeBottom = WindowInsets.ime.asPaddingValues().calculateBottomPadding()
+    val currentImeBottom = rememberUpdatedState(liveImeBottom)
+    // 退出期间冻结 IME 留白：编辑备注时弹键盘会把卡片顶起，点空白退出后键盘收起若继续改
+    // imePadding，卡片布局基座会在形变途中下移，导致退回源卡的落点整体偏移。
+    var closingImeBottom by remember(leadId) { mutableStateOf<Dp?>(null) }
     val windowInfo = LocalWindowInfo.current
     val screenWidth = windowInfo.containerSize.width.toFloat()
     val screenHeight = windowInfo.containerSize.height.toFloat()
@@ -428,6 +435,7 @@ internal fun CourseExpandOverlay(
     var listRequested by remember(page) { mutableStateOf(!hasOverlapPage) }
 
     var closing by remember(leadId) { mutableStateOf(false) }
+    val listImeBottom = if (closing) closingImeBottom ?: liveImeBottom else liveImeBottom
     var reopenRequested by remember(leadId) { mutableStateOf(false) }
     var addAfterClose by remember { mutableStateOf<Course?>(null) }
     var pageTransition by remember { mutableStateOf<Job?>(null) }
@@ -513,6 +521,7 @@ internal fun CourseExpandOverlay(
 
     fun beginClose() {
         if (closing) return
+        closingImeBottom = currentImeBottom.value
         closing = true
         currentOnExitStart()
     }
@@ -625,8 +634,17 @@ internal fun CourseExpandOverlay(
     }
     // 退出穿透（NexioUI ExitPassthrough）会把浮层内容层整体平移出命中测试；
     // 采样层在平移子树之外的玻璃会带上这个位移，采样落空导致材质消失，这里抵消平移。
-    val samplingGlassBackdrop = remember(glassBackdrop) {
-        glassBackdrop?.let { DisplacedSamplingBackdrop(it) { closing } }
+    // 同时底层页面被 morph 绕屏幕中心缩放，采样层录的仍是未缩放内容，需按当前背景倍率补偿。
+    val backgroundScale: () -> Float = remember(morph) { { morph.backgroundScale.value } }
+    val screenCenter = remember(screenCenterX, screenCenterY) {
+        Offset(screenCenterX, screenCenterY)
+    }
+    val samplingGlassBackdrop = remember(glassBackdrop, backgroundScale, screenCenter) {
+        glassBackdrop?.let {
+            DisplacedSamplingBackdrop(
+                BackgroundScaledBackdrop(it, backgroundScale, screenCenter)
+            ) { closing }
+        }
     }
     // 并排卡与列表卡共用同一份提亮后的描边样式，切页时不能跳档
     val [compactGlass, glass] = remember(
@@ -650,8 +668,10 @@ internal fun CourseExpandOverlay(
     val fallbackRecordLayer = rememberLayerBackdrop()
     val overlayRecordLayer = recordBackdrop ?: fallbackRecordLayer
     // 按钮玻璃采样页面层（在退出穿透平移子树之外）需同样抵消位移；浮层自录层同在子树内不用补
-    val buttonPageBackdrop = remember(addButtonBackdrop) {
-        DisplacedSamplingBackdrop(addButtonBackdrop) { closing }
+    val buttonPageBackdrop = remember(addButtonBackdrop, backgroundScale, screenCenter) {
+        DisplacedSamplingBackdrop(
+            BackgroundScaledBackdrop(addButtonBackdrop, backgroundScale, screenCenter)
+        ) { closing }
     }
     val actionButtonBackdrop = rememberCombinedBackdrop(buttonPageBackdrop, overlayRecordLayer)
     val listScroll = rememberScrollState()
@@ -770,6 +790,7 @@ internal fun CourseExpandOverlay(
                 listStageVisible = listStageVisible,
                 firstTarget = listTarget,
                 sectionTimes = sectionTimes,
+                imeBottom = listImeBottom,
                 scrollState = listScroll,
                 onLeadMeasured = { rect ->
                     if (!closing) {
@@ -863,6 +884,8 @@ private fun CourseListStage(
     listStageVisible: Boolean,
     firstTarget: Rect?,
     sectionTimes: Map<Int, String>,
+    /** 列表区底部 IME 留白；退出时固定为关闭瞬间的值，避免键盘收起改变卡片布局基座 */
+    imeBottom: Dp,
     /** 由浮层持有，随滚动重录 */
     scrollState: ScrollState,
     onLeadMeasured: (Rect) -> Unit,
@@ -894,8 +917,8 @@ private fun CourseListStage(
     Box(
         modifier = modifier
             .fillMaxSize()
-            // 键盘弹出时抬高可视区
-            .imePadding()
+            // 键盘弹出时抬高可视区；退出期间用 beginClose 冻结的 IME 留白
+            .padding(bottom = imeBottom)
             .inactiveStageShield(active = interactive, onBlankTap = onBlankTap),
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -2289,6 +2312,33 @@ private class DisplacedSamplingBackdrop(
             return
         }
         withTransform({ translate(ExitPassthroughDisplacementPx, 0f) }) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
+        }
+    }
+}
+
+/** 给被背景缩放图层缩小的页面采样做补偿 */
+private class BackgroundScaledBackdrop(
+    private val delegate: GlassBackdrop,
+    private val scale: () -> Float,
+    private val screenCenter: Offset,
+) : GlassBackdrop {
+    override val isCoordinatesDependent: Boolean get() = delegate.isCoordinatesDependent
+    override val contentVersion: Int get() = delegate.contentVersion
+
+    override fun DrawScope.drawBackdrop(
+        density: Density,
+        coordinates: LayoutCoordinates?,
+        layerBlock: (GraphicsLayerScope.() -> Unit)?,
+    ) {
+        val s = scale().coerceIn(0.01f, 1f)
+        if (coordinates == null || abs(s - 1f) <= 0.0001f) {
+            with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
+            return
+        }
+        val origin = coordinates.positionInRoot()
+        val pivot = Offset(screenCenter.x - origin.x, screenCenter.y - origin.y)
+        withTransform({ scale(s, s, pivot) }) {
             with(delegate) { drawBackdrop(density, coordinates, layerBlock) }
         }
     }

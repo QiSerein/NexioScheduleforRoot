@@ -86,6 +86,7 @@ class NexioApplication : Application() {
 
     private fun initStorage() {
         AndroidSqlStorage.init(this)
+        com.haooz.chedule.data.campus.CampusPackStore.cipher = AndroidCampusCredentials
         AppStorage.init { name -> AndroidSqlStorage.store(name) }
         CourseStorage.install { AndroidSqlStorage.courseRows() }
     }
@@ -169,7 +170,7 @@ class NexioApplication : Application() {
                 CrashLogHelper.trace(feature, event, detail)
             },
             recording = { feature, event, detail ->
-                CrashLogHelper.traceRecording(feature, event, detail)
+                CrashLogHelper.traceRecording(feature, event) { detail }
             },
             isRecording = { CrashLogHelper.isRecording },
         )
@@ -302,6 +303,11 @@ class NexioApplication : Application() {
             "reminder_alarm_registry", // 闹钟 requestCode 登记
             "day_change_state",
             "crash_log_prefs",         // 崩溃日志录制状态
+            "campus_packs",            // 校园功能包与账号配置
+            "campus_update",           // 课表更新设置/结果
+            "campus_sync",             // 校园数据同步时间
+            "campus_grades",           // 成绩缓存
+            "campus_credits",          // 学分要求缓存
         )
     }
 }
