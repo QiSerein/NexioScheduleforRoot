@@ -39,7 +39,10 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: HaoZai000/edu-ai-dock
-          ref: ${{ vars.CAMPUS_PACKS_REF || 'main' }}
+          # 2.0.8 验收测试对应 HAUST 1.0.3 / 旧快照；edu-ai-dock main 随后把 HAUST 升到
+          # 1.1.0/1.1.1，登录链和测试 fake 不再匹配。固定到 HAUST 改动前的最后快照。
+          # 上游测试更新后可把默认值改回 main（或设仓库变量 CAMPUS_PACKS_REF）。
+          ref: ${{ vars.CAMPUS_PACKS_REF || 'd86d0098b7db946832a0af60db21181922c390b5' }}
           path: build/campus-contract
           persist-credentials: false
           sparse-checkout: |

@@ -290,7 +290,10 @@ class CampusPacksAcceptanceTest {
     @Test
     fun independentRoomAndUtilityServices() = runTest {
         val standard = pack("fafu")
-        val json = checkNotNull(packsDir).resolve("examples/fafu/extension.json").readText()
+        val external = checkNotNull(packsDir).resolve("examples/fafu/extension.json")
+        // 云端 packs 仓库目前没有这个示例文件；优先用远端，缺失时使用仓库内的测试 fixture。
+        val json = if (external.isFile) external.readText()
+        else checkNotNull(javaClass.getResource("/campus-packs/examples/fafu/extension.json")).readText()
         val service = CampusExtension.parse(standard, json)
         val ext = service.profiles.getValue("living")
         assertTrue(!ext.shared && ext.needsSetup)

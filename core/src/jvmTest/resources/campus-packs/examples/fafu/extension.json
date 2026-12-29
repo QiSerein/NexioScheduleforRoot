@@ -1,0 +1,50 @@
+{
+  "protocol_version": 2,
+  "id": "fafu",
+  "version": "1.0.0",
+  "authProfiles": {
+    "living": {
+      "mode": "independent",
+      "label": "生活服务账号",
+      "fields": [
+        {"key": "room", "kind": "text", "label": "房间号"},
+        {"key": "access", "kind": "secret", "label": "生活服务凭证"}
+      ],
+      "prepare": [
+        {
+          "request": {
+            "url": "'https://living.example.invalid/profile'",
+            "headers": {"Authorization": "'Bearer ' + access"}
+          },
+          "check": "body['ok'] == true",
+          "error": "生活服务认证失败"
+        }
+      ]
+    }
+  },
+  "capabilities": [
+    {
+      "id": "water",
+      "kind": "records",
+      "auth": "living",
+      "title": "水费查询",
+      "request": {
+        "url": "'https://living.example.invalid/water'",
+        "headers": {"Authorization": "'Bearer ' + access"},
+        "body": [["room", "room"]]
+      },
+      "check": "body['ok'] == true && body['items'] != null",
+      "rows": "body['items']",
+      "rowTitle": "row['room']",
+      "columns": [
+        {"key": "balance", "label": "余额", "expr": "str(row['balance'])"}
+      ]
+    },
+    {
+      "id": "electricity",
+      "kind": "web",
+      "title": "电费查询",
+      "url": "https://living.example.invalid/electricity"
+    }
+  ]
+}
